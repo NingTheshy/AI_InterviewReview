@@ -166,7 +166,7 @@
 
 | 包 | 职责 |
 |----|------|
-| `config` | 全局配置类：MyBatisPlusConfig、SecurityConfig、CorsConfig、AsyncConfig |
+| `config` | 全局配置类：MyBatisPlusConfig、SecurityConfig、AsyncConfig |
 | `common/constant` | 常量定义：InterviewStatus、ErrorCode、AiConfigType |
 | `common/exception` | 异常处理：BusinessException、GlobalExceptionHandler |
 | `common/result` | 统一返回封装：Result、PageResult |

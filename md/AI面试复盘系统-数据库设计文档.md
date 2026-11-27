@@ -92,7 +92,7 @@
 | 字段组 | 字段 | 约束与用途 |
 | --- | --- | --- |
 | 归属 | id、user_id | 面试主键与所有者 |
-| 基本信息 | title、company_name、position_title、interview_round、interview_at、industry、company_tier、interview_type | 轮次及实际面试时间可空；历史记录不以创建时间冒充实际面试时间。类型限定为 coding、behavioral、system_design、comprehensive |
+| 基本信息 | title、company_name、position_title、interview_round、interview_at、industry、interview_type | 轮次及实际面试时间可空；历史记录不以创建时间冒充实际面试时间。类型限定为 coding、behavioral、system_design、comprehensive |
 | 简历/JD | resume_id、resume_file_path、resume_text、jd_text | resume_id 绑定简历版本；正文和路径作为历史不可变快照 |
 | 音频 | audio_file_path、audio_file_size、audio_duration | MP3/WAV，最大 2GB、最长 2 小时 |
 | 转写 | transcript_text、transcript_segments、dialogue_turns | 完整文本、原始句子级 JSON 和按连续说话人合并的发言 JSON；保留句子/词毫秒时间戳、speakerId、角色及原始句子索引 |

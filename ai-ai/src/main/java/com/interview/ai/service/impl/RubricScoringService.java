@@ -4,9 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.interview.ai.entity.AiConfig;
-import com.interview.ai.factory.AiClientFactory;
-import com.interview.ai.service.AiConfigService;
 import com.interview.ai.service.LlmClient;
 import com.interview.ai.service.ScoringService;
 import com.interview.ai.util.StructuredOutputInvoker;
@@ -64,8 +61,6 @@ public class RubricScoringService {
             "INCORRECT", 0.0,
             "NOT_APPLICABLE", 0.0);
 
-    private final AiClientFactory clientFactory;
-    private final AiConfigService aiConfigService;
     private final StructuredOutputInvoker outputInvoker;
     private final ObjectMapper mapper;
 
@@ -79,22 +74,8 @@ public class RubricScoringService {
      * @param savedRubrics 同岗位上下文下可复用的历史满分量表
      * @return 供 {@code ScoreResultParser} 解析的评分 JSON
      */
-    public String analyze(String transcript, String jdText, String resumeText, String positionTitle,
-                          String industry, Integer companyTier, Long configId,
-                          List<ScoringService.SavedRubric> savedRubrics) {
-        return analyzeWithClient(resolveClient(configId), transcript, jdText, resumeText, positionTitle,
-                industry, companyTier, savedRubrics);
-    }
-
     public String analyzeWithClient(LlmClient client, String transcript, String jdText, String resumeText,
-                                    String positionTitle, String industry, Integer companyTier,
-                                    List<ScoringService.SavedRubric> savedRubrics) {
-        return analyzeWithClient(client, transcript, jdText, resumeText, positionTitle, null, industry,
-                companyTier, savedRubrics);
-    }
-
-    public String analyzeWithClient(LlmClient client, String transcript, String jdText, String resumeText,
-                                    String positionTitle, String companyName, String industry, Integer companyTier,
+                                    String positionTitle, String companyName, String industry,
                                     List<ScoringService.SavedRubric> savedRubrics) {
         if (transcript == null || transcript.isBlank()) {
             throw failure("面试转录为空，无法评分");
@@ -415,7 +396,7 @@ public class RubricScoringService {
                 你不会看到候选人的回答。参考答案写成可口述的完整面试范例，长度适合现场回答；
                 根据题目需要说明结论、原理、个人贡献、边界和权衡，不写成百科条目。
                 JD 只调整与题目相关的重点和深度，不得增加题目未要求的考点；公司名称不代表已知其内部情况。
-                先只根据题目及追问判断技术领域、知识点和题目要求，不得根据候选人回答、公司档次或参考答案反推难度。
+                先只根据题目及追问判断技术领域、知识点和题目要求，不得根据候选人回答、参考答案反推难度。
                 K 知识深度：1 基础概念；2 基本原理；3 底层机制；4 深入分析；5 架构与深度优化。
                 C 解题复杂度：1 单一知识点；2 少量关联或单步推理；3 多步骤分析；4 多知识点综合应用；5 复杂设计与权衡。
                 对非技术的个人经历和行为题，domain 使用 NON_TECHNICAL，K/C 仍按该题要求的理解深度与分析复杂度判断。
@@ -957,11 +938,4 @@ public class RubricScoringService {
         return value.substring(0, Math.min(value.length(), 4000));
     }
 
-    private LlmClient resolveClient(Long configId) {
-        if (configId != null && configId > 0) {
-            AiConfig config = aiConfigService.getDetail(configId);
-            return clientFactory.getLlmClient(config.getProvider());
-        }
-        return clientFactory.getDefaultLlmClient();
-    }
 }

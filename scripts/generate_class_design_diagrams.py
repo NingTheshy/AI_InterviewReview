@@ -443,7 +443,7 @@ def upload_sequence():
         (5, 4, "8. 更新 step=1", False, False),
         (5, 6, "9. transcribeDetailed(audioPath)", False, False),
         (6, 5, "10. 文本、时间戳、音频时长", True, True),
-        (5, 4, "11. 保存转写与公司分级，step=2", False, False),
+        (5, 4, "11. 保存转写，step=2", False, False),
         (5, 7, "12. analyzeWithRubric(...) / parseAndSave", False, False),
         (7, 5, "13. 结构化评分结果", True, True),
         (5, 4, "14. 保存问题与评分，step=4，COMPLETED", False, False),

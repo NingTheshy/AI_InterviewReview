@@ -41,7 +41,6 @@ class QuestionStandardCacheServiceImplTest {
         interview.setPositionTitle("Java 工程师");
         interview.setCompanyName("示例公司");
         interview.setIndustry("互联网");
-        interview.setCompanyTier(2);
         interview.setLlmConfigSnapshot("encrypted");
 
         interview.setJdText("要求缓存经验");

@@ -6,12 +6,10 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.interview.ai.dto.AsrSentence;
 import com.interview.ai.dto.AsrTranscriptionContext;
 import com.interview.ai.dto.TranscriptionResult;
-import com.interview.ai.service.CompanyClassifier;
 import com.interview.ai.service.ScoringService;
 import com.interview.ai.service.impl.SpeakerRoleResolver;
 import com.interview.ai.service.impl.DialogueTurnAssembler;
 import com.interview.ai.service.TranscriptionService;
-import com.interview.common.constant.CompanyTier;
 import com.interview.common.constant.ErrorCode;
 import com.interview.common.constant.InterviewStatus;
 import com.interview.common.exception.BusinessException;
@@ -41,7 +39,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 面试复盘的异步编排器。
  *
  * <p>该类只负责推进状态机和持久化各阶段产物，不在此处实现具体模型策略。处理顺序为：DashScope ASR
- * 结构化转写、公司分级、标准答案与逐项比对、评分结果落库。任一阶段失败都会将面试标记为失败，
+ * 结构化转写、标准答案与逐项比对、评分结果落库。任一阶段失败都会将面试标记为失败，
  * 以便前端轮询状态并允许用户重试。</p>
  */
 @Slf4j
@@ -54,7 +52,6 @@ public class InterviewAsyncServiceImpl implements InterviewAsyncService {
     private final TranscriptionService transcriptionService;
     private final ScoringService scoringService;
     private final SpeakerRoleResolver speakerRoleResolver;
-    private final CompanyClassifier companyClassifier;
     private final ScoreResultParser scoreResultParser;
     private final QuestionStandardCacheService standardCacheService;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -147,14 +144,6 @@ public class InterviewAsyncServiceImpl implements InterviewAsyncService {
                 interviewMapper.updateById(interview);
             }
 
-            // 步骤 1.5: 公司分级
-            heartbeat(interviewId, processingToken);
-            CompanyTier tier = withLeaseRenewal(interviewId, processingToken, () -> companyClassifier.classify(
-                    interview.getCompanyName(), interview.getIndustry(), interview.getJdText()));
-            interview.setCompanyTier(tier.getCode());
-            interviewMapper.updateById(interview);
-            log.info("公司分级完成: interviewId={}, company={}, tier={}", interviewId, interview.getCompanyName(), tier.getName());
-
             // 步骤 2: 问答识别、满分标准生成、逐项比对与服务端计分
             updateStep(interview, 2, processingToken);
             String jdText = interview.getJdText();
@@ -163,7 +152,7 @@ public class InterviewAsyncServiceImpl implements InterviewAsyncService {
             TranscriptionResult transcriptionForScoring = transcription;
             String scoreResult = withLeaseRenewal(interviewId, processingToken, () ->
                     scoringService.analyzeWithRubricSnapshot(transcriptionForScoring.toScoringTranscript(), jdText, resumeText,
-                            interview.getPositionTitle(), interview.getCompanyName(), interview.getIndustry(), tier.getCode(),
+                            interview.getPositionTitle(), interview.getCompanyName(), interview.getIndustry(),
                             interview.getLlmConfigSnapshot(), savedRubrics));
             standardCacheService.save(interview, scoreResult);
 
@@ -219,16 +208,12 @@ public class InterviewAsyncServiceImpl implements InterviewAsyncService {
                 interview.setDialogueTurns(objectMapper.writeValueAsString(
                         DialogueTurnAssembler.assemble(transcription.sentences())));
             }
-            heartbeat(interviewId, processingToken);
-            CompanyTier tier = withLeaseRenewal(interviewId, processingToken, () ->
-                    companyClassifier.classify(interview.getCompanyName(), interview.getIndustry(), interview.getJdText()));
-            interview.setCompanyTier(tier.getCode());
             updateStep(interview, 2, processingToken);
             List<ScoringService.SavedRubric> savedRubrics = standardCacheService.load(interview);
             TranscriptionResult transcriptionForScoring = transcription;
             String scoreResult = withLeaseRenewal(interviewId, processingToken, () ->
                     scoringService.analyzeWithRubricSnapshot(transcriptionForScoring.toScoringTranscript(), interview.getJdText(),
-                            interview.getResumeText(), interview.getPositionTitle(), interview.getCompanyName(), interview.getIndustry(), tier.getCode(),
+                            interview.getResumeText(), interview.getPositionTitle(), interview.getCompanyName(), interview.getIndustry(),
                             interview.getLlmConfigSnapshot(), savedRubrics));
             standardCacheService.save(interview, scoreResult);
             if (objectMapper.readTree(scoreResult).path("scorableQuestionCount").asInt(0) == 0) {
@@ -254,12 +239,6 @@ public class InterviewAsyncServiceImpl implements InterviewAsyncService {
         interview.setHeartbeatAt(LocalDateTime.now());
         interview.setLeaseExpiresAt(LocalDateTime.now().plusMinutes(5));
         interviewMapper.updateById(interview);
-    }
-
-    private void heartbeat(Long interviewId, String processingToken) {
-        if (interviewMapper.heartbeat(interviewId, processingToken, LocalDateTime.now().plusMinutes(5)) == 0) {
-            throw new IllegalStateException("面试任务租约已失效");
-        }
     }
 
     private void assertOwnership(Long interviewId, String processingToken) {

@@ -19,7 +19,6 @@ public class Interview extends BaseEntity {
     private String interviewRound;
     private LocalDateTime interviewAt;
     private String industry;
-    private Integer companyTier;
     private String interviewType;
     private Long resumeId;
     private String audioFilePath;

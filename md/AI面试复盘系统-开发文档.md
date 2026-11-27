@@ -4,7 +4,7 @@
 > 日期: 2026-10-21
 > 适用对象: 项目开发人员、运维人员、技术负责人
 
-> 评分实现更新：本文后续关于阶梯制评分和 `SCORING_TWO_PHASE` 的描述属于旧版本。当前处理流程为“识别问答 → 生成满分答案与量表 → 逐项比对 → 服务端计分 → 整场汇总”，以根目录 `README.md` 和 `RubricScoringService` 为准。数据库完整结构以 `sql/schema.sql` 为准。
+> 当前评分流程为“识别问答 → 生成满分答案与量表 → 逐项比对 → 服务端计分 → 整场汇总”，所有面试使用统一标准。数据库完整结构以 `sql/schema.sql` 为准。
 
 > AI 技术栈更新：文本模型只保留 DeepSeek，并通过 Spring AI `ChatModel` 调用；ASR provider 统一为 DashScope，自定义 Spring AI `TranscriptionModel` 支持千问 Audio 3.1 主模型和 Paraformer-v2 备选模型。FunASR 仅表示模型集合，不是具体模型。
 
@@ -160,7 +160,6 @@ source /path/to/AI_InterviewReview/sql/data.sql
 | `DEEPSEEK_API_KEY` | DeepSeek API 密钥 | - | 是 |
 | `DASHSCOPE_API_KEY` | 阿里云百炼 API 密钥 | - | 是 |
 | `DASHSCOPE_ASR_FFMPEG_PATH` | FFmpeg 可执行文件路径 | ffmpeg | 否 |
-| `SCORING_TWO_PHASE` | 启用双阶段评分模式 | false | 否 |
 
 **配置方式（Windows）：**
 
@@ -335,10 +334,6 @@ ai:
     max-diarization-duration-minutes: 120
     paraformer-vocabulary-id: ${DASHSCOPE_PARAFORMER_VOCABULARY_ID:}
 
-  # 评分模式配置
-  scoring:
-    two-phase-enabled: ${SCORING_TWO_PHASE}  # 双阶段评分（高精度，2 倍 LLM 调用）
-
 # 异步线程池配置
 async:
   core-pool-size: 4
@@ -450,7 +445,7 @@ question_standard_cache (按通用/个人作用域隔离的答案缓存)
 |----|------|------|
 | 0 | 未开始 | 等待异步任务启动 |
 | 1 | 语音转文字 | 正在调用 ASR 服务 |
-| 2 | 公司分级 + 评分 | 正在调用 LLM 评估 |
+| 2 | 统一量表评分 | 正在调用 LLM 评估 |
 | 3 | 解析结果 | 正在解析 JSON 保存到数据库 |
 | 4 | 完成 | 处理完毕 |
 
@@ -486,10 +481,6 @@ InterviewAsyncServiceImpl.processInterview(interviewId)
     ├── Step 1: 语音转文字 (processingStep=1)
     │   └── TranscriptionService.transcribeDetailed(audioPath, configId)
     │       └── 整段音频 → 单声道 WAV → DashScope ASR → 句子/词时间戳与 speakerId
-    │
-    ├── Step 1.5: 公司分级
-    │   └── CompanyClassifier.classify(companyName, industry, jdText)
-    │       └── 返回 CompanyTier (TIER_1 ~ TIER_5)
     │
     ├── Step 2: 问题识别 + 评分 (processingStep=2)
     │   └── ScoringService.analyzeWithRubricSnapshot(transcript, jd, resume, ...)
@@ -538,45 +529,9 @@ TranscriptionResult（文本 + 句子列表 + 音频时长）
 
 ## 七、已实施的改进与问题修复
 
-### 7.1 评分准确性改进
+### 7.1 统一量表评分
 
-#### 问题描述
-
-原始实现使用结构化 Prompt 让 LLM 直接输出 0-100 分数，LLM 对连续数值的输出不稳定，导致评分不准确。
-
-#### 解决方案：阶梯制评分 + 证据锚定
-
-**核心思路**：LLM 擅长分类（分类），不擅长回归（给分）。将评分改为阶梯制分类。
-
-**阶梯制评分表：**
-
-| 档位 | 含义 | 映射分数范围 |
-|------|------|-------------|
-| 卓越 | 远超岗位要求 | 90-100 |
-| 优秀 | 完全满足岗位要求 | 75-89 |
-| 良好 | 基本满足岗位要求 | 60-74 |
-| 一般 | 部分满足岗位要求 | 45-59 |
-| 较弱 | 较难满足岗位要求 | 30-44 |
-| 差 | 无法满足岗位要求 | 0-29 |
-
-**证据锚定**：每个评分维度必须引用面试原文作为证据，防止 LLM 凭空打分。
-
-**代码实现**：
-- `ScoringServiceImpl.java` — `TIER_RANGES` 映射表、`buildTranscriptBatchPrompt()`、`tierToScore()`
-- `ScoringService.java` — 接口定义
-
-#### 可选：双阶段评估模式
-
-当 `ai.scoring.two-phase-enabled=true` 时：
-
-```
-阶段一：LLM 分析面试内容，输出阶梯制分类（不输出分数）
-阶段二：代码将分类映射为分数，计算加权总分
-```
-
-**优势**：阶段一 LLM 只做分类（准确率高），阶段二代码计算分数（确定性）。
-
-**代价**：2 倍 LLM 调用成本。
+`RubricScoringService` 先识别问答，再生成或复用满分标准与量表。模型逐项比对候选人回答并给出原文证据，服务端按量表权重计算单题得分，`ScoreResultParser` 汇总整体得分。所有面试使用同一套规则。
 
 ### 7.2 评分超时修复
 
@@ -790,7 +745,7 @@ AiClientConfig (@Bean 初始化)
                          └── 自定义 Spring AI DashScopeFileTranscriptionModel
     │
     ▼
-TranscriptionService / ScoringService / CompanyClassifier
+TranscriptionService / ScoringService
     │ 调用 AiClientFactory 获取具体客户端
     │
     ▼
@@ -810,7 +765,6 @@ LlmClient.call() / AsrClient.transcribe()
 | StructuredOutputInvoker | `ai-ai/.../util/StructuredOutputInvoker.java` | LLM 调用工具（重试+JSON修复） |
 | ScoringServiceImpl | `ai-ai/.../service/impl/ScoringServiceImpl.java` | 评分服务实现 |
 | TranscriptionServiceImpl | `ai-ai/.../service/impl/TranscriptionServiceImpl.java` | 转录服务实现 |
-| CompanyClassifierImpl | `ai-ai/.../service/impl/CompanyClassifierImpl.java` | 公司分级实现 |
 
 ### 8.3 LLM 客户端重试机制
 
@@ -1163,9 +1117,8 @@ java -jar ai-web/target/ai-web-1.0.0-SNAPSHOT.jar \
 ### Q6: 评分结果不准确
 
 检查项：
-1. 确认使用的是阶梯制评分（而非直接 0-100 打分）
-2. 可尝试启用双阶段评分：`SCORING_TWO_PHASE=true`
-3. 检查 `ScoringWeights` 权重配置（总和应为 1.0）
+1. 检查满分标准、量表和逐项比对证据
+2. 检查 `ScoringWeights` 权重配置（总和应为 1.0）
 
 ### Q7: 如何切换默认 AI 模型
 
@@ -1192,10 +1145,8 @@ java -jar ai-web/target/ai-web-1.0.0-SNAPSHOT.jar \
 | 功能 | 说明 | 涉及文件 |
 |------|------|---------|
 | DashScope 整段转写 | 单声道 WAV → 公网签名 URL → 异步 ASR，保留句子/词时间戳与说话人 | `AudioPreprocessor`, `DashScopeFileTranscriptionModel` |
-| 阶梯制评分 | LLM 输出分类而非分数，提高准确性 | `ScoringServiceImpl` |
-| 证据锚定 | 每个评分维度必须引用原文 | `ScoringServiceImpl` |
-| 双阶段评估 | 分析 → 评分分离，可选高精度模式 | `ScoringServiceImpl`, `InterviewAsyncServiceImpl` |
-| LLM 问题识别 | 语义识别 QA 对，替代正则拆分 | `ScoringServiceImpl` |
+| 证据锚定 | 逐项比对保留原文证据 | `RubricScoringService` |
+| LLM 问题识别 | 语义识别 QA 对，替代正则拆分 | `RubricScoringService` |
 | LLM 调用重试 | 3 次重试，指数退避 | `SpringAiDeepSeekLlmClient` |
 | ASR 超时保护 | DashScope 请求超时与签名 URL 总截止时间 | `DashScopeFileTranscriptionModel` |
 | LLM 超时可配置 | 通过 `timeout-seconds` 配置 | `AiProviderProperties`, `AiClientConfig` |
@@ -1239,7 +1190,6 @@ java -jar ai-web/target/ai-web-1.0.0-SNAPSHOT.jar \
 |---------|------|
 | ai-web/.../AiInterviewApplication.java | Spring Boot 启动类 |
 | ai-common/.../constant/InterviewStatus.java | 面试状态枚举 |
-| ai-common/.../constant/CompanyTier.java | 公司档次枚举 |
 | ai-common/.../constant/ScoringWeights.java | 评分维度权重 |
 | ai-common/.../constant/ErrorCode.java | 错误码定义 |
 | ai-common/.../exception/GlobalExceptionHandler.java | 全局异常处理 |
@@ -1266,7 +1216,6 @@ java -jar ai-web/target/ai-web-1.0.0-SNAPSHOT.jar \
 | ai-ai/.../audio/AudioChunk.java | 音频片段数据类 |
 | ai-ai/.../service/impl/TranscriptionServiceImpl.java | 语音转文字服务 |
 | ai-ai/.../service/impl/ScoringServiceImpl.java | 文本评分服务 |
-| ai-ai/.../service/impl/CompanyClassifierImpl.java | 公司分级服务 |
 | ai-ai/.../util/StructuredOutputInvoker.java | LLM 调用工具 |
 | ai-ai/.../config/StructuredOutputProperties.java | 重试配置属性 |
 | ai-admin/.../controller/AdminUserController.java | 用户管理接口 |

@@ -156,7 +156,6 @@ ai-interview-backend/                    # 后端根项目 (父 POM)
 │       │   ├── Interview.java
 │       │   └── InterviewQuestion.java
 │       └── dto/
-│           ├── InterviewUploadRequest.java
 │           └── InterviewDetailResponse.java
 │
 ├── ai-ai/                               # AI 能力模块
@@ -1054,7 +1053,7 @@ async:
 - 每个评分要点包含：唯一标识、所属维度、名称、权重和满分判定标准
 - 单题所有评分要点的正整数权重之和必须等于 100，四个评分维度均至少出现一次
 - 开放式问题允许多种合理方案获得满分，标准满分回答不得被当作唯一正确措辞
-- 标准答案缓存按 JD 摘要、岗位、行业、模型和 `rubric-v4` 提示词版本隔离；个性化答案还绑定用户、面试和简历版本。题目难度由 K/C 按 `difficulty-v1` 矩阵映射，不考虑公司档次
+- 标准答案缓存按 JD 摘要、岗位、行业、模型和 `rubric-v4` 提示词版本隔离；个性化答案还绑定用户、面试和简历版本。题目难度由 K/C 按 `difficulty-v1` 矩阵映射
 
 #### 6.4.2 用户回答逐项比对
 

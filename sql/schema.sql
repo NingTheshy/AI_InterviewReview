@@ -66,7 +66,6 @@ CREATE TABLE `interview` (
     `interview_round` VARCHAR(50) COMMENT '面试轮次',
     `interview_at` DATETIME COMMENT '实际面试时间',
     `industry` VARCHAR(50) COMMENT '行业分类',
-    `company_tier` TINYINT COMMENT '公司分级: 1-超大厂 2-大厂 3-中厂 4-小厂 5-初创（内部使用，前端不展示）',
     `interview_type` VARCHAR(30) COMMENT '面试类型: coding/behavioral/system_design/comprehensive',
     `resume_id` BIGINT COMMENT '绑定的用户简历版本ID；历史数据清理后置空',
     `audio_file_path` VARCHAR(500) COMMENT '音频文件存储路径',

@@ -22,7 +22,7 @@ import java.util.List;
 /**
  * 基于 Spring AI 的 DeepSeek 客户端。
  * <p>
- * 保持 {@link LlmClient} 契约不变，避免影响评分、公司分级和运行时提供商路由。
+ * 保持 {@link LlmClient} 契约不变，避免影响评分和运行时提供商路由。
  * 业务层仍接收纯文本响应；DeepSeek 请求协议、消息模型和响应提取由 Spring AI 负责。
  * </p>
  */

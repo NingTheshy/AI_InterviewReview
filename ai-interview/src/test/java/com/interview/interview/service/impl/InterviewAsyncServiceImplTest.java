@@ -1,11 +1,9 @@
 package com.interview.interview.service.impl;
 
-import com.interview.ai.service.CompanyClassifier;
 import com.interview.ai.service.ScoringService;
 import com.interview.ai.service.TranscriptionService;
 import com.interview.ai.dto.AsrSentence;
 import com.interview.ai.dto.TranscriptionResult;
-import com.interview.common.constant.CompanyTier;
 import com.interview.common.constant.InterviewStatus;
 import com.interview.interview.entity.Interview;
 import com.interview.interview.mapper.InterviewMapper;
@@ -50,9 +48,6 @@ class InterviewAsyncServiceImplTest {
     private ScoreResultParser scoreResultParser;
 
     @Mock
-    private CompanyClassifier companyClassifier;
-
-    @Mock
     private QuestionStandardCacheService standardCacheService;
 
     @InjectMocks
@@ -80,13 +75,11 @@ class InterviewAsyncServiceImplTest {
         when(interviewMapper.selectById(TEST_INTERVIEW_ID)).thenReturn(testInterview);
         when(interviewMapper.updateById(any(Interview.class))).thenReturn(1);
         when(interviewMapper.ownsTask(TEST_INTERVIEW_ID, "test-token")).thenReturn(1);
-        when(interviewMapper.heartbeat(eq(TEST_INTERVIEW_ID), eq("test-token"), any())).thenReturn(1);
         when(transcriptionService.transcribeDetailedWithSnapshot(anyString(), isNull(), any())).thenReturn(
                 new TranscriptionResult("面试对话文本",
                         List.of(new AsrSentence("面试对话文本", "0", "UNKNOWN", 0, 1000)), 1));
-        when(companyClassifier.classify(isNull(), isNull(), isNull())).thenReturn(CompanyTier.TIER_3);
         when(standardCacheService.load(testInterview)).thenReturn(List.of());
-        when(scoringService.analyzeWithRubricSnapshot(anyString(), isNull(), isNull(), isNull(), isNull(), isNull(), anyInt(), isNull(), anyList()))
+        when(scoringService.analyzeWithRubricSnapshot(anyString(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), anyList()))
                 .thenReturn("{\"overallScore\":85,\"questions\":[]}");
         when(scoreResultParser.parseAndSave(eq(testInterview), anyString(), eq("test-token"))).thenReturn(1);
         when(interviewMapper.completeTask(TEST_INTERVIEW_ID, "test-token")).thenReturn(1);
@@ -95,8 +88,7 @@ class InterviewAsyncServiceImplTest {
 
         verify(interviewMapper, atLeast(2)).updateById(any(Interview.class));
         verify(transcriptionService).transcribeDetailedWithSnapshot(anyString(), isNull(), any());
-        verify(companyClassifier).classify(isNull(), isNull(), isNull());
-        verify(scoringService).analyzeWithRubricSnapshot(anyString(), isNull(), isNull(), isNull(), isNull(), isNull(), anyInt(), isNull(), anyList());
+        verify(scoringService).analyzeWithRubricSnapshot(anyString(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), anyList());
         verify(scoreResultParser).parseAndSave(eq(testInterview), anyString(), eq("test-token"));
         verify(interviewMapper).completeTask(TEST_INTERVIEW_ID, "test-token");
     }

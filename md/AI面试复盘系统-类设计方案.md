@@ -29,7 +29,7 @@
 | `ai-common` | 公共实体基类、返回模型、枚举、异常、工具与通用配置 | `BaseEntity`、`Result`、`PageResult`、`SecurityUtils` |
 | `ai-auth` | 注册、登录、个人资料、密码、JWT 鉴权 | `User`、`AuthController`、`AuthServiceImpl` |
 | `ai-interview` | 简历、面试上传、异步复盘、题目、笔记、收藏、面经与评论 | `UserResume`、`Interview`、`InterviewQuestion`、各业务 Controller/Service |
-| `ai-ai` | AI 配置、ASR 转写、LLM 评分、公司分级、模型客户端选择 | `AiConfig`、`AiConfigServiceImpl`、`AiClientFactory` |
+| `ai-ai` | AI 配置、ASR 转写、LLM 评分、模型客户端选择 | `AiConfig`、`AiConfigServiceImpl`、`AiClientFactory` |
 | `ai-admin` | 用户、面试、公开面经、评论和统计管理 | 管理端 Controller、`AdminServiceImpl` |
 | `ai-web` | 应用启动、数据源与运行配置 | `AiInterviewApplication`、`DataSourceConfig` |
 | 前端工程 | 用户页面、管理页面、路由、状态和 API 调用 | `views/**/*.vue`、Pinia Store、`api/*.js` |
@@ -135,9 +135,8 @@
 | `FileServiceImpl` | 读取普通文件和 ASR 文件 | `InterviewMapper`、文件系统 | 验证文件引用后向 HTTP 层提供文件资源 |
 | `AiConfigServiceImpl` | 配置 CRUD、默认配置查询与切换 | `AiConfigMapper` | 管理 ASR/LLM 配置及同类型默认项唯一性 |
 | `TranscriptionServiceImpl` | 普通/详细转写 | `AiClientFactory`、`AsrClient` | 选择 ASR 客户端并统一转写返回模型 |
-| `ScoringServiceImpl` | 面试分析、分批评分、量表评分 | `AiClientFactory`、`AiConfigService`、`RubricScoringService` | 组织 LLM 调用和评分策略 |
-| `RubricScoringService` | 参考答案、量表、逐要点比对与计分 | LLM 客户端、配置服务 | 封装结构化评分算法流程 |
-| `CompanyClassifierImpl` | 公司分级 | `AiClientFactory` | 结合公司、行业和 JD 推断公司档位 |
+| `ScoringServiceImpl` | 统一量表评分 | `AiClientFactory`、`RubricScoringService` | 组织 LLM 调用和评分策略 |
+| `RubricScoringService` | 参考答案、量表、逐要点比对与计分 | LLM 客户端 | 封装结构化评分算法流程 |
 | `AiClientFactory` | 获取 ASR/LLM 客户端 | `AiConfigMapper`、客户端注册表 | 根据配置类型、供应商和默认配置选择外部适配器 |
 | `AdminServiceImpl` | 用户、面试、面经、评论、统计管理 | 用户、面试、分享、评论 Mapper | 统一管理端业务规则与聚合查询 |
 
@@ -158,7 +157,6 @@
 - `AiConfigService` → `AiConfigServiceImpl`
 - `TranscriptionService` → `TranscriptionServiceImpl`
 - `ScoringService` → `ScoringServiceImpl`
-- `CompanyClassifier` → `CompanyClassifierImpl`
 - `AdminService` → `AdminServiceImpl`
 
 接口负责稳定用例契约，实现类负责事务、规则和技术协作。Controller 应只依赖接口，不直接依赖 Mapper。
@@ -225,7 +223,7 @@ Controller 的职责限定为参数绑定、Bean Validation、获取当前用户
 
 ### 6.4 DTO 的边界定位
 
-`LoginRequest`、`RegisterRequest`、`InterviewUploadRequest`、`ExperiencePublicationRequest`、`NoteRequest`、`FavoriteRequest`、`CommentRequest` 等是输入边界 DTO；`LoginResponse`、`InterviewDetailResponse`、`InterviewListResponse`、`InterviewStatusResponse`、`ExperienceDetailResponse` 等是输出边界 DTO。DTO 不应继承 `BaseEntity`，也不应直接承担持久化职责。
+`LoginRequest`、`RegisterRequest`、`ExperiencePublicationRequest`、`NoteRequest`、`FavoriteRequest`、`CommentRequest` 等是输入边界 DTO；`LoginResponse`、`InterviewDetailResponse`、`InterviewListResponse`、`InterviewStatusResponse`、`ExperienceDetailResponse` 等是输出边界 DTO。DTO 不应继承 `BaseEntity`，也不应直接承担持久化职责。
 
 ## 7. 各类之间的总体关系
 
