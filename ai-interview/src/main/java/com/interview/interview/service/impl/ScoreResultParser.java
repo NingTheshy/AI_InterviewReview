@@ -48,14 +48,13 @@ public class ScoreResultParser {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     /**
-     * 校验并持久化 LLM 编排层生成的评分 JSON。
+     * 解析评分 JSON 并在事务中保存整场分数及问题明细。
      *
-     * <p>整体分数不会直接信任模型输出，而是由 {@link ScoringWeights} 根据各维度统一计算。问题
-     * 列表采用先删后写策略，使重试后的结果不会与旧问题混合；整个过程在事务中执行，任一步失败
-     * 都不会留下部分评分数据。</p>
+     * <p>总分由后端按维度权重计算；匹配旧问题时保留 ID，未匹配问题归档，避免私人笔记失去关联。</p>
      *
      * @param interview 要更新的面试实体
-     * @param scoreResultJson 已通过评分服务生成的结构化 JSON
+     * @param scoreResultJson 已通过评分服务校验的结构化结果
+     * @return 可参与计分的问题数量
      */
     @Transactional
     public int parseAndSave(Interview interview, String scoreResultJson) {
@@ -162,6 +161,7 @@ public class ScoreResultParser {
                     question.setQuestionFingerprint(fingerprint);
                     question.setIsActive(1);
                     InterviewQuestion matched = findMatch(oldQuestions, question, retainedIds);
+                    // 保留匹配问题的主键，使原问题笔记继续关联；不匹配的问题在后续归档。
                     if (matched != null) {
                         question.setId(matched.getId());
                         question.setCreatedAt(matched.getCreatedAt());
@@ -201,6 +201,9 @@ public class ScoreResultParser {
         return count;
     }
 
+    /**
+     * 在尚未复用的旧问题中，按指纹或文本与相近时间范围匹配，优先选择开始时间最接近者。
+     */
     private InterviewQuestion findMatch(List<InterviewQuestion> oldQuestions, InterviewQuestion current, Set<Long> used) {
         return oldQuestions.stream().filter(old -> !used.contains(old.getId()))
                 .filter(old -> fingerprint(old).equals(current.getQuestionFingerprint())
@@ -217,6 +220,9 @@ public class ScoreResultParser {
 
     private int distance(Integer a, Integer b) { return a == null || b == null ? Integer.MAX_VALUE : Math.abs(a - b); }
 
+    /**
+     * 对规范化题目与五秒时间桶计算摘要，降低 ASR 时间轻微变化对问题 ID 稳定性的影响。
+     */
     private String fingerprint(InterviewQuestion question) {
         int startBucket = question.getStartTime() == null ? -1 : question.getStartTime() / 5;
         int endBucket = question.getEndTime() == null ? -1 : question.getEndTime() / 5;
@@ -286,7 +292,7 @@ public class ScoreResultParser {
     /**
      * 根据问答识别结果建立 {@code speakerId -> 业务角色} 的整场映射，并同步更新可读转写文本。
      *
-     * <p>Fun-ASR 提供的是匿名说话人编号，不直接知道业务角色。此处对每个问答对投票：提问者
+     * <p>DashScope ASR 提供的是匿名说话人编号，不直接知道业务角色。此处对每个问答对投票：提问者
      * 计为面试官，回答者计为候选人；两人场景中若仅一人已确定，可补全另一人的相反角色。票数
      * 相同或多人无法确认时保留 UNKNOWN，避免错误标签污染复盘结果。</p>
      */

@@ -155,6 +155,9 @@ public class InterviewController {
         return Result.success();
     }
 
+    /**
+     * 取消自己的处理中任务，保留已完成阶段供后续重试。
+     */
     @Operation(summary = "取消正在处理的面试")
     @PostMapping("/{id}/cancel")
     @PreAuthorize("hasAuthority('interview:manage')")
@@ -163,6 +166,9 @@ public class InterviewController {
         return Result.success();
     }
 
+    /**
+     * 对自己的已完成面试重新识别问答与评分，复用原转写。
+     */
     @Operation(summary = "重新分析已完成面试")
     @PostMapping("/{id}/reanalyze")
     @PreAuthorize("hasAuthority('interview:manage')")
@@ -171,6 +177,9 @@ public class InterviewController {
         return Result.success();
     }
 
+    /**
+     * 仅开放标题修改，不能通过该接口变更评分所用的材料。
+     */
     @Operation(summary = "修改面试标题")
     @PutMapping("/{id}/title")
     @PreAuthorize("hasAuthority('interview:manage')")
@@ -179,6 +188,9 @@ public class InterviewController {
         return Result.success();
     }
 
+    /**
+     * 读取当前用户可恢复的回收站列表。
+     */
     @Operation(summary = "获取七天内可恢复的面试")
     @GetMapping("/recycle-bin")
     @PreAuthorize("hasAuthority('interview:read')")
@@ -186,6 +198,9 @@ public class InterviewController {
         return Result.success(interviewService.recycleBin(SecurityUtils.getCurrentUserId()));
     }
 
+    /**
+     * 恢复自己的七天保留期内面试，不再次调用模型。
+     */
     @Operation(summary = "恢复已删除的面试")
     @PostMapping("/{id}/restore")
     @PreAuthorize("hasAuthority('interview:manage')")
@@ -194,6 +209,9 @@ public class InterviewController {
         return Result.success();
     }
 
+    /**
+     * 接收角色校正映射并发起重新分析，不能修改转写原文和时间戳。
+     */
     @Operation(summary = "校正说话人角色并重新分析")
     @PutMapping("/{id}/speaker-roles")
     @PreAuthorize("hasAuthority('interview:manage')")

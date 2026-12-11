@@ -258,6 +258,9 @@ public class AdminServiceImpl implements AdminService {
         return new PageResult<>(records, result.getTotal(), page, size);
     }
 
+    /**
+     * 验证筛选条件后查询未物理清理的面试，支持区分正常记录与回收站记录。
+     */
     @Override
     public PageResult<InterviewManagementResponse> searchInterviews(AdminInterviewQuery query) {
         validatePage(query.getPage(), query.getSize());
@@ -287,11 +290,17 @@ public class AdminServiceImpl implements AdminService {
         return new PageResult<>(records, result.getTotal(), query.getPage(), query.getSize());
     }
 
+    /**
+     * 复用面试详情装配逻辑；管理员跨用户访问权限由管理端入口负责校验。
+     */
     @Override
     public InterviewDetailResponse getInterviewDetail(Long interviewId) {
         return interviewService.getDetailForAdmin(interviewId);
     }
 
+    /**
+     * 复用面试生命周期取消任务，并记录管理员操作与原始状态。
+     */
     @Override
     @Transactional
     public void cancelInterview(Long interviewId) {
@@ -301,6 +310,9 @@ public class AdminServiceImpl implements AdminService {
                 "INTERVIEW", String.valueOf(interviewId), String.valueOf(interview.getStatus()), "3");
     }
 
+    /**
+     * 以面试所有者为任务主体复用重试流程，沿用单用户任务限制并记录管理员审计。
+     */
     @Override
     @Transactional
     public void retryInterview(Long interviewId) {
@@ -310,6 +322,9 @@ public class AdminServiceImpl implements AdminService {
                 "INTERVIEW", String.valueOf(interviewId), String.valueOf(interview.getStatus()), "0");
     }
 
+    /**
+     * 管理端修改记录基础信息并记录审计，不在此处重新执行模型评分。
+     */
     @Override
     @Transactional
     public void editInterview(Long interviewId, AdminInterviewEditRequest request) {
@@ -323,6 +338,9 @@ public class AdminServiceImpl implements AdminService {
                 "INTERVIEW", String.valueOf(interviewId), null, null);
     }
 
+    /**
+     * 管理端复用七天回收站删除规则，不直接物理删除材料。
+     */
     @Override
     @Transactional
     public void deleteInterview(Long interviewId) {
@@ -332,6 +350,9 @@ public class AdminServiceImpl implements AdminService {
                 "INTERVIEW", String.valueOf(interviewId), null, null);
     }
 
+    /**
+     * 仅恢复尚在恢复期内的回收站面试，并保留管理员恢复审计。
+     */
     @Override
     @Transactional
     public void restoreInterview(Long interviewId) {
@@ -390,6 +411,9 @@ public class AdminServiceImpl implements AdminService {
         return new PageResult<>(records, result.getTotal(), page, size);
     }
 
+    /**
+     * 按发布内容及作者筛选管理列表，补充来源面试信息供管理员定位记录。
+     */
     @Override
     public PageResult<ExperienceManagementResponse> searchExperiences(AdminExperienceQuery query) {
         validatePage(query.getPage(), query.getSize());
@@ -420,6 +444,9 @@ public class AdminServiceImpl implements AdminService {
         return new PageResult<>(records, result.getTotal(), query.getPage(), query.getSize());
     }
 
+    /**
+     * 读取已发布面经的选题快照用于审核；答案是否返回仍遵守作者的公开开关。
+     */
     @Override
     public ExperienceManagementDetailResponse getExperienceDetail(Long experienceId) {
         InterviewExperience experience = interviewExperienceMapper.selectById(experienceId);
@@ -449,7 +476,7 @@ public class AdminServiceImpl implements AdminService {
     }
 
     /**
-     * {@inheritDoc}
+     * 独立调整面经治理状态并审计；不改写作者发布状态，重复设置同一状态直接返回。
      */
     @Override
     @Transactional
@@ -510,6 +537,9 @@ public class AdminServiceImpl implements AdminService {
         return new PageResult<>(records, result.getTotal(), page, size);
     }
 
+    /**
+     * 按内容、作者、来源和删除状态查询评论；分页大小限定为 10/20/50。
+     */
     @Override
     public PageResult<CommentManagementResponse> searchComments(AdminCommentQuery query) {
         if (query.getPage() < 1 || !Set.of(10, 20, 50).contains(query.getSize())
@@ -527,6 +557,9 @@ public class AdminServiceImpl implements AdminService {
         return new PageResult<>(records, result.getTotal(), query.getPage(), query.getSize());
     }
 
+    /**
+     * 读取管理端评论详情，便于结合所属面经及回复关系判断处理范围。
+     */
     @Override
     public CommentManagementResponse getCommentDetail(Long commentId) {
         InterviewComment comment = interviewCommentMapper.selectAdminById(commentId);

@@ -98,6 +98,9 @@ public class AiConfigController {
         return Result.success();
     }
 
+    /**
+     * 管理端测试指定配置的实际模型调用链，ASR 测试需要音频样本。
+     */
     @Operation(summary = "测试 AI 配置的完整调用链路")
     @PostMapping("/{id}/test")
     @PreAuthorize("hasAuthority('ai_config:manage')")
@@ -107,6 +110,9 @@ public class AiConfigController {
         return Result.success(aiConfigService.testConnection(id, audioFile));
     }
 
+    /**
+     * 配置实体转换为管理响应时脱敏密钥，不将数据库解密结果直接返回给浏览器。
+     */
     private AiConfigResponse toResponse(AiConfig config) {
         return AiConfigResponse.builder()
                 .id(config.getId())

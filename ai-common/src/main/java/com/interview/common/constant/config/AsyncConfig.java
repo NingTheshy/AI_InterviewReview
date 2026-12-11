@@ -32,6 +32,9 @@ public class AsyncConfig {
     @Value("${async.thread-name-prefix:interview-async-}")
     private String threadNamePrefix;
 
+    /**
+     * 建立有界后台线程池；队列饱和时抛出拒绝异常，由业务提交方可靠回写失败状态。
+     */
     @Bean("asyncExecutor")
     public Executor asyncExecutor() {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();

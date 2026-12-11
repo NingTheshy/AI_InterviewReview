@@ -32,6 +32,11 @@ public class QuestionStandardCacheServiceImpl implements QuestionStandardCacheSe
     private final AiClientFactory aiClientFactory;
     private final ObjectMapper objectMapper;
 
+    /**
+     * 按模型、配置和提示词版本筛选标准；个人题额外限定当前用户、面试和简历版本。
+     *
+     * <p>这里只筛选可候选缓存，岗位、JD 与简历正文摘要仍由评分服务再次核对。</p>
+     */
     @Override
     public List<ScoringService.SavedRubric> load(Interview interview) {
         AiClientFactory.SnapshotMetadata model = aiClientFactory.snapshotMetadata(interview.getLlmConfigSnapshot(), ConfigType.LLM);
@@ -50,6 +55,11 @@ public class QuestionStandardCacheServiceImpl implements QuestionStandardCacheSe
                 .toList();
     }
 
+    /**
+     * 缓存参考答案与评分标准，排除候选人的回答证据、错误和评分。
+     *
+     * <p>带连续追问的题目暂不缓存；个性化题将用户、面试和简历 ID 纳入缓存键。</p>
+     */
     @Override
     public void save(Interview interview, String scoreResultJson) {
         try {

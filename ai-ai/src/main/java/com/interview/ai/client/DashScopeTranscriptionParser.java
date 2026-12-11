@@ -21,6 +21,16 @@ public final class DashScopeTranscriptionParser {
         this.objectMapper = objectMapper;
     }
 
+    /**
+     * 解析句子原文、毫秒时间戳及匿名说话人编号。
+     *
+     * <p>开启说话人分离时，缺少编号属于无效结果；业务角色仍保留 UNKNOWN，交由后续角色识别处理。</p>
+     *
+     * @param resultJson 厂商结果文件的 JSON 内容
+     * @param diarizationEnabled 是否要求结果包含说话人编号
+     * @return 保留原始转写分组的句子集合和可读文本
+     * @throws Exception JSON 无法解析或句子必需字段无效时抛出
+     */
     public TranscriptionResult parse(String resultJson, boolean diarizationEnabled) throws Exception {
         JsonNode transcripts = objectMapper.readTree(resultJson).path("transcripts");
         if (!transcripts.isArray()) {
@@ -55,6 +65,9 @@ public final class DashScopeTranscriptionParser {
         return new TranscriptionResult(readableText.toString(), sentences, null);
     }
 
+    /**
+     * 保留有效词级时间戳；单个词缺少文字或时间时跳过，不影响有效句子入库。
+     */
     private List<AsrWord> parseWords(JsonNode nodes) {
         if (!nodes.isArray()) return List.of();
         List<AsrWord> words = new ArrayList<>();

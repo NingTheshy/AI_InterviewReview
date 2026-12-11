@@ -38,6 +38,9 @@ public class ExperiencePublicationServiceImpl implements ExperienceService {
     private final InterviewQuestionMapper questionMapper;
     private final UserMapper userMapper;
 
+    /**
+     * 仅返回已发布且未被管理员下架的面经；排序字段采用白名单并用 ID 稳定同时间排序。
+     */
     @Override
     public PageResult<ExperienceListResponse> listPublic(int page, int size, String keyword, String positionTitle, String sortBy) {
         validatePage(page, size);
@@ -52,6 +55,9 @@ public class ExperiencePublicationServiceImpl implements ExperienceService {
         return new PageResult<>(cards(result.getRecords()), result.getTotal(), page, size);
     }
 
+    /**
+     * 从已选题目快照组装公开详情，答案开关关闭时不返回标准答案，并累加浏览量。
+     */
     @Override
     @Transactional
     public ExperienceDetailResponse getDetail(Long id, Long viewerId) {
@@ -75,6 +81,11 @@ public class ExperiencePublicationServiceImpl implements ExperienceService {
                 .publishedAt(experience.getPublishedAt()).build();
     }
 
+    /**
+     * 校验来源归属、发布状态及管理员限制后，将选题复制为独立公开快照。
+     *
+     * <p>重新发布生成新 ID；原面试不存在时只能从该作者保存的旧快照恢复候选内容。</p>
+     */
     @Override
     @Transactional
     public ExperiencePublicationResponse publish(Long interviewId, Long userId, ExperiencePublicationRequest request) {
@@ -131,6 +142,9 @@ public class ExperiencePublicationServiceImpl implements ExperienceService {
         return editorResponse(value.getInterviewId(), userId, value);
     }
 
+    /**
+     * 编辑标题、答案开关及选题；保留已存在的快照文字，不反向修改原面试问题。
+     */
     @Override
     @Transactional
     public ExperiencePublicationResponse updatePublication(Long experienceId, Long userId, ExperiencePublicationRequest request) {
@@ -156,6 +170,9 @@ public class ExperiencePublicationServiceImpl implements ExperienceService {
         return publication(value);
     }
 
+    /**
+     * 将发布记录标记删除并清理评论、点赞和收藏；保留题目快照供以后重发使用。
+     */
     @Override
     @Transactional
     public void deletePublication(Long experienceId, Long userId) {
@@ -188,6 +205,9 @@ public class ExperiencePublicationServiceImpl implements ExperienceService {
         return new PageResult<>(cards(values), interactionMapper.favoriteTotal(userId), page, size);
     }
 
+    /**
+     * 按实际新增或删除的点赞关系调整计数，重复请求不会重复计数。
+     */
     @Override
     @Transactional
     public void like(Long experienceId, Long userId, boolean enabled) {
@@ -196,6 +216,9 @@ public class ExperiencePublicationServiceImpl implements ExperienceService {
         if (changed > 0) interactionMapper.changeLikeCount(experienceId, enabled ? 1 : -1);
     }
 
+    /**
+     * 收藏对象为整篇面经；仅当收藏关系发生变化时调整计数。
+     */
     @Override
     @Transactional
     public void favorite(Long experienceId, Long userId, boolean enabled) {
@@ -222,6 +245,9 @@ public class ExperiencePublicationServiceImpl implements ExperienceService {
                                 .sensitive(isSensitive(q.getQuestionType())).build()).toList()).build();
     }
 
+    /**
+     * 优先保留已有面经快照，再补充当前已完成面试的新题，避免重评覆盖已公开文字。
+     */
     private Map<Long, ExperienceQuestionSnapshot> candidates(Long interviewId, Long userId, InterviewExperience previous) {
         Map<Long, ExperienceQuestionSnapshot> result = new LinkedHashMap<>();
         if (previous != null) for (ExperienceQuestionSnapshot q : snapshots(previous.getId())) result.put(q.getSourceQuestionId(), q);
@@ -243,6 +269,9 @@ public class ExperiencePublicationServiceImpl implements ExperienceService {
         return result;
     }
 
+    /**
+     * 校验选题归属、重复项、敏感题确认及实际公开文字中的明显个人标识。
+     */
     private List<ExperienceQuestionSnapshot> validateSelection(ExperiencePublicationRequest request,
             Map<Long, ExperienceQuestionSnapshot> available) {
         if (request == null || request.getSelectedQuestionIds() == null || request.getSelectedQuestionIds().isEmpty())
@@ -285,6 +314,9 @@ public class ExperiencePublicationServiceImpl implements ExperienceService {
                 .eq(ExperienceQuestionSnapshot::getExperienceId, id).eq(ExperienceQuestionSnapshot::getSelected, 1)
                 .orderByAsc(ExperienceQuestionSnapshot::getQuestionIndex));
     }
+    /**
+     * 统一公开可见性条件：作者发布状态与管理员治理状态必须同时允许展示。
+     */
     private LambdaQueryWrapper<InterviewExperience> visible() {
         return new LambdaQueryWrapper<InterviewExperience>()
                 .eq(InterviewExperience::getPublishStatus, InterviewExperience.PUBLISHED)
@@ -310,6 +342,9 @@ public class ExperiencePublicationServiceImpl implements ExperienceService {
                 .eq(InterviewExperience::getInterviewId, interviewId).eq(InterviewExperience::getUserId, userId)
                 .eq(InterviewExperience::getPublishStatus, InterviewExperience.PUBLISHED));
     }
+    /**
+     * 按原面试检查所有发布记录的治理限制，防止通过删除后重发绕过管理员下架。
+     */
     private boolean blocked(Long interviewId) {
         return experienceMapper.selectCount(new LambdaQueryWrapper<InterviewExperience>()
                 .eq(InterviewExperience::getInterviewId, interviewId)

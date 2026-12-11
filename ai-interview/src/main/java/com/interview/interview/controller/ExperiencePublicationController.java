@@ -19,12 +19,18 @@ import org.springframework.web.bind.annotation.*;
 public class ExperiencePublicationController {
     private final ExperienceService experienceService;
 
+    /**
+     * 按当前用户身份发布选题快照，不能由客户端指定发布者。
+     */
     @PostMapping
     public Result<ExperiencePublicationResponse> publish(@PathVariable Long interviewId,
             @Valid @RequestBody ExperiencePublicationRequest request) {
         return Result.success(experienceService.publish(interviewId, SecurityUtils.getCurrentUserId(), request));
     }
 
+    /**
+     * 返回仅作者可见的发布候选题，公开接口不使用此完整编辑数据。
+     */
     @GetMapping("/candidates")
     public Result<ExperienceEditorResponse> candidates(@PathVariable Long interviewId) {
         return Result.success(experienceService.editor(interviewId, SecurityUtils.getCurrentUserId()));

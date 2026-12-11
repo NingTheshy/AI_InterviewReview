@@ -91,13 +91,7 @@ public class InterviewServiceImpl implements InterviewService {
     private String baseUrl;
 
     /**
-     * {@inheritDoc}
-     * <p>
-     * 实现逻辑：
-     * 1. 构建面试实体，设置初始状态为 UPLOADED
-     * 2. 保存到数据库
-     * 3. 触发异步 AI 处理流程
-     * </p>
+     * 使用默认面试轮次与时间创建任务；材料校验和持久化由完整重载统一处理。
      */
     @Override
     @Transactional
@@ -108,6 +102,14 @@ public class InterviewServiceImpl implements InterviewService {
                 positionTitle, industry, interviewType, null, null);
     }
 
+    /**
+     * 校验音频、岗位、JD 和可用简历后创建异步面试任务。
+     *
+     * <p>创建时保存简历正文与模型配置快照；音频探测或数据库写入失败时清理新文件。
+     * 异步执行必须等待事务提交，避免后台读到未提交的记录。</p>
+     *
+     * @return 新建面试 ID
+     */
     @Override
     @Transactional
     public Long upload(Long userId, MultipartFile audioFile, Long resumeId,
@@ -326,6 +328,9 @@ public class InterviewServiceImpl implements InterviewService {
         return buildDetail(interview);
     }
 
+    /**
+     * 供已通过管理端权限校验的调用方读取完整复盘；允许查看尚未物理清理的回收站记录。
+     */
     @Override
     public InterviewDetailResponse getDetailForAdmin(Long id) {
         Interview interview = interviewMapper.selectById(id);
@@ -337,6 +342,9 @@ public class InterviewServiceImpl implements InterviewService {
         return buildDetail(interview);
     }
 
+    /**
+     * 将有效与已归档问题分别返回，保留重新分析前的问题及其用户笔记。
+     */
     private InterviewDetailResponse buildDetail(Interview interview) {
         Long id = interview.getId();
         // 查询问题列表
@@ -444,19 +452,9 @@ public class InterviewServiceImpl implements InterviewService {
     }
 
     /**
-     * {@inheritDoc}
-     * <p>
-     * 实现逻辑：
-     * 1. 校验面试存在性及用户所有权
-     * 2. 仅拒绝处理中的记录（防止重复处理）
-     * 3. 重置状态为 PROCESSING，处理步骤归零
-     * 4. 重新触发异步处理（从语音转文字开始全流程重跑）
-     * </p>
-     * <p>
-     * 支持场景：
-     * - 失败记录重试：处理失败后修复问题重新处理
-     * - 手动重新评分：已完成的面试用更新后的评分策略重新评估
-     * </p>
+     * 仅重试失败或已取消的面试，并生成新令牌及当前默认模型快照。
+     *
+     * <p>存在已保存的句子级转写时从问答阶段继续；已完成面试应使用独立的重新分析入口。</p>
      */
     @Override
     @Transactional
@@ -517,6 +515,9 @@ public class InterviewServiceImpl implements InterviewService {
         cancelInternal(id, ownerUserId, true);
     }
 
+    /**
+     * 取消任务时清除令牌和租约，保留已落库阶段数据供后续重试使用。
+     */
     private void cancelInternal(Long id, Long userId, boolean byAdmin) {
         Interview interview = ownedInterview(id, userId);
         if (!Integer.valueOf(InterviewStatus.PROCESSING.getCode()).equals(interview.getStatus())) {
@@ -531,6 +532,9 @@ public class InterviewServiceImpl implements InterviewService {
         interviewMapper.updateById(interview);
     }
 
+    /**
+     * 仅对已完成面试重新识别问答与评分，复用转写而不再次调用 ASR。
+     */
     @Override
     @Transactional
     public void reanalyze(Long id, Long userId) {
@@ -559,6 +563,9 @@ public class InterviewServiceImpl implements InterviewService {
                 .toList();
     }
 
+    /**
+     * 校验所有权及七天恢复期限后恢复原记录；无需重跑模型。
+     */
     @Override
     @Transactional
     public void restore(Long id, Long userId) {
@@ -579,6 +586,9 @@ public class InterviewServiceImpl implements InterviewService {
         log.info("恢复面试记录: id={}, userId={}", id, userId);
     }
 
+    /**
+     * 校验说话人映射后更新角色并发起重评；保留转写文字和时间戳。
+     */
     @Override
     @Transactional
     public void updateSpeakerRoles(Long id, Long userId, SpeakerRoleMappingRequest request) {
@@ -655,6 +665,9 @@ public class InterviewServiceImpl implements InterviewService {
         }
     }
 
+    /**
+     * 事务提交后投递重评任务；队列拒绝时记录重评失败并按已有评分决定回退状态。
+     */
     private void submitReanalysisAfterCommit(Long interviewId, String token) {
         Runnable submit = () -> {
             try {
@@ -798,6 +811,9 @@ public class InterviewServiceImpl implements InterviewService {
                 .build();
     }
 
+    /**
+     * 将持久化的量表 JSON 转为响应字段；无法解析的历史数据不阻断详情读取。
+     */
     private JsonNode parseRubricDetail(String value) {
         return parseJson(value, "评分量表");
     }
@@ -849,6 +865,9 @@ public class InterviewServiceImpl implements InterviewService {
         return interview;
     }
 
+    /**
+     * 检查用户任务占用情况，生成新令牌并冻结当前默认 LLM 配置，随后提交重评任务。
+     */
     private void startReanalysis(Interview interview) {
         Interview active = interviewMapper.selectActiveForUpdate(interview.getUserId());
         if (active != null) throw new BusinessException(ErrorCode.INTERVIEW_PROCESSING.getCode(), "当前已有其他面试正在处理中");

@@ -12,6 +12,11 @@ public final class DialogueTurnAssembler {
     private DialogueTurnAssembler() {
     }
 
+    /**
+     * 按原转写分组及时间顺序聚合相邻发言，保留来源句子索引以支持定位。
+     *
+     * <p>仅同一非空 speakerId、相同角色和相同转写分组可以合并；未知编号不会互相拼接。</p>
+     */
     public static List<DialogueTurn> assemble(List<AsrSentence> sentences) {
         if (sentences == null || sentences.isEmpty()) return List.of();
         List<Integer> ordered = new ArrayList<>();

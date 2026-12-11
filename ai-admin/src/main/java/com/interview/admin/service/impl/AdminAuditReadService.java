@@ -33,6 +33,9 @@ public class AdminAuditReadService {
     private final AdminAuditLookupMapper lookupMapper;
     private final ObjectMapper objectMapper;
 
+    /**
+     * 按 10/20/50 分页读取原始审计，批量补充用户和配置名称，不改写审计原记录。
+     */
     public PageResult<AdminAuditLogResponse> list(int page, int size) {
         if (page < 1 || (size != 10 && size != 20 && size != 50)) {
             throw new BusinessException(ErrorCode.BAD_REQUEST.getCode(), "分页参数不合法，仅支持每页10、20或50条");
@@ -71,6 +74,9 @@ public class AdminAuditReadService {
         return new PageResult<>(records, rawPage.getTotal(), page, size);
     }
 
+    /**
+     * 保留原动作码及原始数据，同时生成操作者名称、对象名称与中文操作说明。
+     */
     private AdminAuditLogResponse toResponse(PermissionAuditLog log, Map<Long, User> users,
                                               Map<Long, String> configs) {
         User operator = users.get(log.getOperatorUserId());

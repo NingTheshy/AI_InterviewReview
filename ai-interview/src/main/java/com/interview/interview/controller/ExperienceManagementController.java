@@ -23,12 +23,18 @@ public class ExperienceManagementController {
         return Result.success(service.mine(SecurityUtils.getCurrentUserId(), page, size));
     }
 
+    /**
+     * 返回作者编辑所需的私有选题数据，按面经归属限制访问。
+     */
     @GetMapping("/me/experiences/{id}")
     @PreAuthorize("hasAuthority('experience:publish')")
     public Result<ExperienceEditorResponse> editor(@PathVariable Long id) {
         return Result.success(service.editPublished(id, SecurityUtils.getCurrentUserId()));
     }
 
+    /**
+     * 按面经 ID 更新发布设置并重新执行公开内容校验。
+     */
     @PutMapping("/me/experiences/{id}")
     @PreAuthorize("hasAuthority('experience:publish')")
     public Result<ExperiencePublicationResponse> update(@PathVariable Long id,
@@ -36,6 +42,9 @@ public class ExperienceManagementController {
         return Result.success(service.updatePublication(id, SecurityUtils.getCurrentUserId(), request));
     }
 
+    /**
+     * 删除自己的面经并清理该次发布的互动。
+     */
     @DeleteMapping("/me/experiences/{id}")
     @PreAuthorize("hasAuthority('experience:publish')")
     public Result<Void> delete(@PathVariable Long id) {

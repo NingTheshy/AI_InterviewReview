@@ -91,11 +91,17 @@ public class AvatarStorageService {
         return file;
     }
 
+    /**
+     * 仅清理符合本系统头像路径约定的文件，忽略旧外部 URL 及未知路径。
+     */
     public void deleteStoredAvatar(String avatar) {
         String filename = AvatarPaths.filename(avatar);
         if (filename != null) deleteFileQuietly(avatarDirectory().resolve(filename));
     }
 
+    /**
+     * 同时校验后缀、声明类型和真实图片格式；解码前限制边长及总像素，控制内存消耗。
+     */
     private void validate(MultipartFile file) {
         if (file == null || file.isEmpty() || file.getSize() > MAX_FILE_SIZE) {
             throw new BusinessException(ErrorCode.BAD_REQUEST.getCode(), "请选择不超过 5 MB 的 JPG 或 PNG 图片");

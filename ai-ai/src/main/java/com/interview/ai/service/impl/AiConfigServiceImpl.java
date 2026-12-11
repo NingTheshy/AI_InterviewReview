@@ -113,7 +113,9 @@ public class AiConfigServiceImpl implements AiConfigService {
     }
 
     /**
-     * {@inheritDoc}
+     * 更新配置并加密密钥；收到原脱敏值时保留旧密钥。
+     *
+     * <p>运行参数指纹发生变化时清空测试状态和默认资格，要求重新测试。</p>
      */
     @Override
     @Transactional
@@ -181,7 +183,7 @@ public class AiConfigServiceImpl implements AiConfigService {
     }
 
     /**
-     * {@inheritDoc}
+     * 仅允许启用、测试成功且指纹未变的配置成为同类型默认项，并记录审计。
      */
     @Override
     @Transactional
@@ -213,6 +215,11 @@ public class AiConfigServiceImpl implements AiConfigService {
         log.info("设置默认 AI 配置: id={}, type={}", id, config.getConfigType());
     }
 
+    /**
+     * 调用真实模型链路验证配置：ASR 使用上传样本，文本模型使用最小提示词。
+     *
+     * <p>成功保存当前参数指纹；失败清除默认资格。测试用本地临时文件在结束时清理。</p>
+     */
     @Override
     public String testConnection(Long id, MultipartFile audioSample) {
         AiConfig config = aiConfigMapper.selectById(id);
@@ -263,6 +270,9 @@ public class AiConfigServiceImpl implements AiConfigService {
         }
     }
 
+    /**
+     * 保留可展示的测试失败原因，并取消默认配置资格，避免后续任务继续选择失败配置。
+     */
     private void markTestFailed(AiConfig config, String message) {
         config.setTestStatus(2);
         config.setTestFingerprint(null);
@@ -281,6 +291,9 @@ public class AiConfigServiceImpl implements AiConfigService {
                 config.getApiEndpoint());
     }
 
+    /**
+     * 将供应商、模型、端点、类型及数据库密钥摘要化，判断测试结果是否仍适用于当前参数。
+     */
     private String fingerprint(AiConfig config, String plainKey) {
         try {
             String source = config.getProvider() + "\n" + config.getModelName() + "\n"

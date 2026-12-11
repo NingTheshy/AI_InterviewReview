@@ -85,6 +85,11 @@ public class InterviewAsyncServiceImpl implements InterviewAsyncService {
         runPipeline(interviewId, processingToken);
     }
 
+    /**
+     * 推进转写、角色识别、问答评分与结果提交；每次外部调用后重新确认令牌归属。
+     *
+     * <p>失败仅由仍持有令牌的线程回写；已保存的转写可在重试时复用。</p>
+     */
     private void runPipeline(Long interviewId, String processingToken) {
         log.info("开始异步处理面试: id={}", interviewId);
         Interview interview = interviewMapper.selectById(interviewId);
@@ -183,6 +188,9 @@ public class InterviewAsyncServiceImpl implements InterviewAsyncService {
         }
     }
 
+    /**
+     * 复用句子转写执行重评，成功后事务替换结果；失败保留旧评分并记录重评错误。
+     */
     @Override
     @Async("asyncExecutor")
     public void reanalyzeInterview(Long interviewId, String processingToken) {
@@ -241,13 +249,18 @@ public class InterviewAsyncServiceImpl implements InterviewAsyncService {
         interviewMapper.updateById(interview);
     }
 
+    /**
+     * 写入前检查令牌仍属于当前线程；取消、删除或接管后必须中止后续处理。
+     */
     private void assertOwnership(Long interviewId, String processingToken) {
         if (interviewMapper.ownsTask(interviewId, processingToken) == 0) {
             throw new IllegalStateException("面试任务已被其他工作线程接管");
         }
     }
 
-    /** 外部模型调用期间按分钟续租；一旦令牌失效，调用返回后立即拒绝后续写入。 */
+    /**
+     * 外部模型调用期间每 30 秒续租；调用返回后再次确认令牌，结束时关闭续租线程。
+     */
     private <T> T withLeaseRenewal(Long interviewId, String token, Callable<T> operation) throws Exception {
         AtomicBoolean lost = new AtomicBoolean(false);
         ScheduledExecutorService renewer = Executors.newSingleThreadScheduledExecutor(runnable -> {

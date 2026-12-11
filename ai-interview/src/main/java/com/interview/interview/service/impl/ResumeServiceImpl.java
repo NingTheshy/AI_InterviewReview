@@ -38,6 +38,9 @@ public class ResumeServiceImpl implements ResumeService {
     @Value("${interview.file.upload-dir:./uploads}")
     private String uploadDir;
 
+    /**
+     * 保存 PDF 并在用户范围内按内容摘要查重；新记录先标记解析中，事务提交后异步解析。
+     */
     @Override
     @Transactional
     public UserResume upload(Long userId, MultipartFile file) {
@@ -96,6 +99,9 @@ public class ResumeServiceImpl implements ResumeService {
         return resume;
     }
 
+    /**
+     * 创建面试前校验简历归属、可见性、解析成功状态及非空正文。
+     */
     @Override
     public UserResume requireReady(Long resumeId, Long userId) {
         if (resumeId == null) {
@@ -109,6 +115,9 @@ public class ResumeServiceImpl implements ResumeService {
         return resume;
     }
 
+    /**
+     * 有效解析租约期间拒绝重复执行；重新解析时生成新令牌并累计重试次数。
+     */
     @Override
     @Transactional
     public void retry(Long resumeId, Long userId) {
@@ -129,12 +138,18 @@ public class ResumeServiceImpl implements ResumeService {
         submitAfterCommit(resume, token);
     }
 
+    /**
+     * 通过逻辑删除隐藏简历，不立即移除历史面试引用的原文件。
+     */
     @Override
     public void delete(Long resumeId, Long userId) {
         UserResume resume = get(resumeId, userId);
         resumeMapper.deleteById(resume.getId());
     }
 
+    /**
+     * 提交事务后再投递解析任务；线程池拒绝任务时将该令牌对应的解析状态标记失败。
+     */
     private void submitAfterCommit(UserResume resume, String token) {
         Runnable submit = () -> {
             try {

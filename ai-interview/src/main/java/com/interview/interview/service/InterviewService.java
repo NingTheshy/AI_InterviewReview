@@ -100,24 +100,14 @@ public interface InterviewService {
     InterviewStatusResponse getStatus(Long id, Long userId);
 
     /**
-     * 重新处理面试（支持失败重试和手动重新评分）
-     * <p>
-     * 重置面试状态为处理中，重新触发异步 AI 处理流程（从语音转文字开始全流程重跑）。
-     * </p>
-     * <p>
-     * 支持场景：
-     * <ul>
-     *   <li>失败重试：处理失败后修复问题重新处理</li>
-     *   <li>手动重新评分：已完成的面试用更新后的评分策略重新评估</li>
-     * </ul>
-     * </p>
-     * <p>
-     * 限制：处理中的记录不允许重试（防重复提交）。
-     * </p>
+     * 重试失败或已取消的面试。
+     *
+     * <p>生成新的任务令牌与模型配置快照；存在完整转写时复用转写，不重复调用 ASR。
+     * 已完成面试使用 {@link #reanalyze(Long, Long)}，不属于重试范围。</p>
      *
      * @param id     面试 ID
      * @param userId 当前用户 ID
-     * @throws com.interview.common.exception.BusinessException 面试不存在、无权限或正在处理中
+     * @throws com.interview.common.exception.BusinessException 面试不存在、无权限、状态不允许或用户已有其他处理中任务
      */
     void retry(Long id, Long userId);
 

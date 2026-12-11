@@ -29,13 +29,11 @@ import java.time.Duration;
 import org.springframework.util.StringUtils;
 
 /**
- * AI 客户端工厂
- * <p>
- * 管理和提供 AI 客户端实例。支持按 provider 名称或配置类型获取客户端。
+ * 根据数据库配置或任务快照构建 Spring AI 客户端。
  *
- * <p>运行时配置只决定选择哪个已注册客户端，客户端实例仍在应用启动时由 Spring 配置创建。
- * 未找到有效数据库默认项时才回退至注册表中的可用客户端；该回退会记录日志，便于发现配置缺失。</p>
- * </p>
+ * <p>客户端按配置 ID、更新时间、供应商、模型和端点缓存；配置变更后使用新的缓存项。
+ * 默认配置缺失时直接报错，不跨供应商回退。注册表保留显式注册入口，不参与默认配置选择。</p>
+ * <p>任务快照包含加密凭据，保证已启动任务不受管理员后续修改影响。</p>
  */
 @Slf4j
 @Component
@@ -86,36 +84,38 @@ public class AiClientFactory {
     }
 
     /**
-     * 获取默认 ASR 客户端
-     * 优先从数据库查询默认配置，若无则 fallback 到已注册的第一个可用 provider
+     * 读取启用且测试成功的默认 ASR 配置；缺少默认项时拒绝调用。
      */
     public AsrClient getDefaultAsrClient() {
         return buildAsr(defaultConfig(ConfigType.ASR));
     }
 
     /**
-     * 获取默认 LLM 客户端
-     * 优先从数据库查询默认配置，若无则 fallback 到已注册的第一个可用 provider
+     * 读取启用且测试成功的默认文本配置；缺少默认项时拒绝调用。
      */
     public LlmClient getDefaultLlmClient() {
         return buildLlm(defaultConfig(ConfigType.LLM));
     }
 
-    /** 根据有效配置 ID 选择 ASR 客户端；无效配置 ID 回退到默认客户端。 */
+    /**
+     * 按 ID 校验配置类型和启用状态；仅当 ID 为空时使用默认 ASR 配置。
+     */
     public AsrClient getAsrClientByConfigId(Long configId) {
         return configId == null ? getDefaultAsrClient() : buildAsr(requireConfig(configId, ConfigType.ASR));
     }
 
-    /** 根据有效配置 ID 选择 LLM 客户端；无效配置 ID 回退到默认客户端。 */
+    /**
+     * 按 ID 校验配置类型和启用状态；仅当 ID 为空时使用默认文本配置。
+     */
     public LlmClient getLlmClientByConfigId(Long configId) {
         return configId == null ? getDefaultLlmClient() : buildLlm(requireConfig(configId, ConfigType.LLM));
     }
 
     /**
-     * 按配置类型获取默认客户端。
+     * 冻结当前默认配置的完整运行参数，并将含密钥的 JSON 整体加密。
      *
-     * <p>数据库默认项必须启用且其 provider 已注册；否则选择注册表中第一个客户端作为应用可用性
-     * 兜底。生产环境应始终显式配置默认项，不应依赖 HashMap 的回退顺序。</p>
+     * @param configType 本次任务需要的模型类型
+     * @return 可持久化到面试记录的加密配置快照
      */
     public String snapshotDefault(ConfigType configType) {
         try {
@@ -129,10 +129,16 @@ public class AiClientFactory {
         }
     }
 
+    /**
+     * 从任务快照恢复 ASR 客户端，不重新读取当前默认配置。
+     */
     public AsrClient getAsrClientFromSnapshot(String snapshot) {
         return buildAsr(fromSnapshot(snapshot, ConfigType.ASR));
     }
 
+    /**
+     * 从任务快照恢复文本客户端，保证同一任务使用冻结的模型参数。
+     */
     public LlmClient getLlmClientFromSnapshot(String snapshot) {
         return buildLlm(fromSnapshot(snapshot, ConfigType.LLM));
     }
@@ -217,6 +223,9 @@ public class AiClientFactory {
         });
     }
 
+    /**
+     * 校验模型与端点并解析凭据；数据库未填写密钥时才读取对应供应商的环境配置。
+     */
     private RuntimeConfig toRuntime(AiConfig config) {
         AiProviderPolicy.validate(config.getConfigType(), config.getProvider(), config.getModelName(),
                 config.getApiEndpoint());
@@ -233,6 +242,9 @@ public class AiClientFactory {
                 apiKey, config.getConfigType(), String.valueOf(config.getUpdatedAt()));
     }
 
+    /**
+     * 解密并校验快照类型及供应商策略；损坏或类型不符的快照明确失败。
+     */
     private RuntimeConfig fromSnapshot(String snapshot, ConfigType type) {
         try {
             RuntimeConfig runtime = objectMapper.readValue(secretCipher.decrypt(snapshot), RuntimeConfig.class);

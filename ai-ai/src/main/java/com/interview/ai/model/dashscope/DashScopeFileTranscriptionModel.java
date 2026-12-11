@@ -69,9 +69,15 @@ public class DashScopeFileTranscriptionModel implements TranscriptionModel {
         this.apiClient = RestClient.builder().baseUrl(properties.getApiEndpoint())
                 .requestFactory(requestFactory)
                 .defaultHeader("Authorization", "Bearer " + properties.getApiKey()).build();
+        // 上传主机和结果签名 URL 不应收到 DashScope API 的 Bearer 凭据。
         this.resultClient = RestClient.builder().requestFactory(requestFactory).build();
     }
 
+    /**
+     * 执行整段音频识别：获取可访问文件地址、提交异步任务、轮询并解析结果。
+     *
+     * <p>句子和说话人数据放入 Spring AI 响应元数据，业务适配层无需再次解析厂商 JSON。</p>
+     */
     @Override
     public AudioTranscriptionResponse call(AudioTranscriptionPrompt prompt) {
         Resource audio = prompt.getInstructions();
@@ -116,6 +122,9 @@ public class DashScopeFileTranscriptionModel implements TranscriptionModel {
                 ? Duration.ofMinutes(asrProperties.getMaxDiarizationDurationMinutes()) : Duration.ofHours(12);
     }
 
+    /**
+     * 提交 DashScope 异步识别任务；临时上传资源额外开启 OSS 资源解析请求头。
+     */
     private String submitTask(String audioUrl, String model, AsrTranscriptionContext context,
                               boolean temporaryUpload) throws Exception {
         Map<String, Object> body = buildRequestBody(audioUrl, model, context);
@@ -165,6 +174,9 @@ public class DashScopeFileTranscriptionModel implements TranscriptionModel {
         return Map.of("model", model, "input", input, "parameters", parameters);
     }
 
+    /**
+     * 在配置的总时限内轮询任务；仅成功且子任务未报告失败时返回，超时明确报错。
+     */
     private JsonNode pollTask(String taskId) throws Exception {
         Instant deadline = Instant.now().plusSeconds(asrProperties.getTaskTimeoutSeconds());
         while (Instant.now().isBefore(deadline)) {
@@ -191,6 +203,11 @@ public class DashScopeFileTranscriptionModel implements TranscriptionModel {
                 "DashScope ASR 转写超时，请增大 ai.dashscope-asr.task-timeout-seconds 后重试");
     }
 
+    /**
+     * 使用模型对应的临时上传凭证，并执行服务端返回的文件大小限制。
+     *
+     * <p>上传主机来自凭证，使用不带 API Bearer 凭据的客户端提交表单。</p>
+     */
     private String uploadTemporary(Resource audio, String model) throws Exception {
         JsonNode root = readJson(apiClient.get().uri(uriBuilder -> uriBuilder.path("/uploads")
                 .queryParam("action", "getPolicy").queryParam("model", model).build())
@@ -225,6 +242,9 @@ public class DashScopeFileTranscriptionModel implements TranscriptionModel {
         return value;
     }
 
+    /**
+     * 兼容两种结果 URL 结构，下载后统一交给句子解析器校验。
+     */
     private TranscriptionResult extractTranscript(JsonNode taskResult) throws Exception {
         String url = taskResult.path("output").path("result").path("transcription_url").asText();
         if (!StringUtils.hasText(url)) {
@@ -256,6 +276,9 @@ public class DashScopeFileTranscriptionModel implements TranscriptionModel {
         return objectMapper.readTree(response);
     }
 
+    /**
+     * 为预处理文件生成短时签名地址，供 DashScope 在没有用户 JWT 的情况下读取。
+     */
     private String buildSignedAudioUrl(String filename) {
         long expiresAt = Instant.now().plusSeconds(asrProperties.getFileUrlTtlSeconds()).getEpochSecond();
         String token = AsrFileUrlSigner.sign(filename, expiresAt, asrProperties.getFileUrlSecret());

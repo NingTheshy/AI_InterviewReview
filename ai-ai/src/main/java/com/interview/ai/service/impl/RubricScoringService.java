@@ -36,6 +36,7 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class RubricScoringService {
 
+    /** 提示词或输出契约变更时同步更新缓存服务版本，防止复用旧标准。 */
     private static final String PROMPT_VERSION = "rubric-v4";
     private static final int CRITICAL_ERROR_SCORE_CAP = 69;
     private static final String COMMON_SYSTEM_RULES = """
@@ -239,6 +240,9 @@ public class RubricScoringService {
                 .contains(question.path("questionType").asText("OBJECTIVE"));
     }
 
+    /**
+     * 按题号选取实际作答问题的标准，防止未作答题目进入模型比对请求。
+     */
     private ArrayNode standardsFor(ArrayNode standards, ArrayNode questions) {
         Map<Integer, JsonNode> byIndex = byQuestionIndex(standards);
         ArrayNode selected = mapper.createArrayNode();
@@ -246,6 +250,9 @@ public class RubricScoringService {
         return selected;
     }
 
+    /**
+     * 为明确没有回答的问题生成全缺失评估，使未作答仍参与计分，而非按转写缺失排除。
+     */
     private ObjectNode unansweredAssessment(JsonNode standard) {
         ObjectNode assessment = mapper.createObjectNode();
         assessment.put("questionIndex", standard.path("questionIndex").asInt());
@@ -314,6 +321,9 @@ public class RubricScoringService {
         return questions;
     }
 
+    /**
+     * 按完整句子行控制上下文长度，相邻分块最多重叠四句；每轮至少推进一行，避免死循环。
+     */
     private List<String> sentenceChunks(List<String> lines) {
         if (lines.isEmpty()) return List.of();
         List<String> chunks = new ArrayList<>();
@@ -332,6 +342,9 @@ public class RubricScoringService {
         return chunks;
     }
 
+    /**
+     * 仅合并问题文本一致且时间范围重叠的结果，同时补齐回答链和去重追问。
+     */
     private boolean mergeDuplicate(List<JsonNode> existing, JsonNode candidate) {
         String normalized = normalizedQuestion(candidate.path("questionText").asText());
         long start = candidate.path("questionStartTimeMs").asLong(-1);
@@ -494,8 +507,8 @@ public class RubricScoringService {
     /**
      * 将量表覆盖状态折算为服务端分数并附带可回放的问答元数据。
      *
-     * <p>LLM 不提供最终数值分数；每个条目的权重乘以固定覆盖系数后累加，保证同一输入结果可
-     * 解释、可复算。</p>
+     * <p>每个条目的权重乘以固定覆盖系数后累加；不适用项从分母排除。
+     * 关键错误使单题总分最高为 69 分，各维度仍保留各自计算结果，便于定位具体问题。</p>
      */
     private ObjectNode scoreQuestion(JsonNode question, JsonNode standard, JsonNode assessment,
                                      String positionTitle, String industry,
@@ -516,6 +529,7 @@ public class RubricScoringService {
             JsonNode evaluation = assessedItems.get(id);
             String status = evaluation.path("status").asText();
             double awarded = weight * STATUS_FACTOR.get(status);
+            // 不适用项既不扣分也不计入可得分权重，其他项按固定覆盖系数折算。
             if (!"NOT_APPLICABLE".equals(status)) {
                 totalWeight += weight;
                 earned += awarded;
@@ -625,6 +639,9 @@ public class RubricScoringService {
         return result;
     }
 
+    /**
+     * 根据各要点的缺失和错误独立生成差距说明，避免把改进建议当作差距。
+     */
     private String answerDifference(JsonNode assessment) {
         List<String> missing = new ArrayList<>();
         List<String> incorrect = new ArrayList<>();
@@ -893,6 +910,9 @@ public class RubricScoringService {
         requiredText(summary, "improvementSummary");
     }
 
+    /**
+     * 检查阶段输出与输入题号一一对应，拒绝漏题、重复题号或额外题目。
+     */
     private void validateQuestionArray(JsonNode node, ArrayNode questions, String stage) {
         require(node.isArray() && node.size() == questions.size(), stage + "题目数量不符");
         Set<Integer> expected = new HashSet<>();

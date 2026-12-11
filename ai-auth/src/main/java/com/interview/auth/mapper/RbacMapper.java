@@ -20,6 +20,9 @@ public interface RbacMapper {
             """)
     List<String> selectRoleCodesByUserId(@Param("userId") Long userId);
 
+    /**
+     * 通过有效角色及 role_permission 取权限并集，不为 ADMIN 角色额外增加隐式权限。
+     */
     @Select("""
             SELECT DISTINCT p.permission_name
             FROM user_role ur
@@ -44,6 +47,9 @@ public interface RbacMapper {
             """)
     List<String> selectPermissionCodesByRoleIds(@Param("roleIds") Collection<Long> roleIds);
 
+    /**
+     * 统计启用账号中实际持有指定权限的人数，供最后管理者保护使用。
+     */
     @Select("""
             SELECT COUNT(DISTINCT u.id)
             FROM user u

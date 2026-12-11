@@ -50,6 +50,9 @@ public class CommentServiceImpl implements CommentService {
         return listPage(experience.getId(), null, page, size);
     }
 
+    /**
+     * 先确认面经公开可见及父评论属于该面经，再分页读取父评论的直接回复。
+     */
     @Override
     public PageResult<CommentResponse> listReplies(Long experienceId, Long parentId, int page, int size) {
         InterviewExperience experience = requireVisible(experienceId);
@@ -60,6 +63,9 @@ public class CommentServiceImpl implements CommentService {
         return listPage(experienceId, parentId, page, size);
     }
 
+    /**
+     * 按层分页而非递归加载整棵评论树，并批量补齐作者与被回复者信息。
+     */
     private PageResult<CommentResponse> listPage(Long experienceId, Long parentId, int page, int size) {
         if (page < 1 || size < 1 || size > 50) {
             throw new BusinessException(ErrorCode.BAD_REQUEST.getCode(), "分页参数不合法");
@@ -110,6 +116,11 @@ public class CommentServiceImpl implements CommentService {
         addComment(experienceId, userId, content, null);
     }
 
+    /**
+     * 回复可指向任意层评论，但父评论必须有效且属于同一公开面经。
+     *
+     * <p>与评论删除共用面经行锁，序列化同一面经的评论树写入。</p>
+     */
     @Override
     @Transactional
     public void addComment(Long experienceId, Long userId, String content, Long parentId) {

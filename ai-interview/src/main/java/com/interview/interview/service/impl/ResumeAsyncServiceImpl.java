@@ -24,6 +24,9 @@ public class ResumeAsyncServiceImpl implements ResumeAsyncService {
     @Value("${interview.file.upload-dir:./uploads}")
     private String uploadDir;
 
+    /**
+     * 解析本地 PDF，正文为空视为失败；保存成功或失败前检查任务令牌，防止旧任务回写。
+     */
     @Override
     @Async("asyncExecutor")
     public void parse(Long resumeId, String processingToken) {

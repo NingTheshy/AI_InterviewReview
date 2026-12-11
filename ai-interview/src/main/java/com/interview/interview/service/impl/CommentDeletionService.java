@@ -19,6 +19,11 @@ import java.util.Set;
 public class CommentDeletionService {
     private final InterviewCommentMapper commentMapper;
 
+    /**
+     * 取得面经行锁后按层收集全部子回复，再分批逻辑删除整棵子树。
+     *
+     * <p>每批最多 500 个 ID，并记录已访问节点，避免深层递归占用调用栈或异常关联造成循环。</p>
+     */
     @Transactional
     public void deleteThread(InterviewComment root) {
         if (root == null || Integer.valueOf(1).equals(root.getDeleted())) {

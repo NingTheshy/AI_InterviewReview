@@ -28,6 +28,9 @@ public class ResumeController {
 
     private final ResumeService resumeService;
 
+    /**
+     * 上传当前用户的简历并返回解析状态，不等待后台 PDF 解析完成。
+     */
     @Operation(summary = "上传并解析一份新简历版本")
     @PostMapping
     @PreAuthorize("hasAuthority('interview:create')")
@@ -44,6 +47,9 @@ public class ResumeController {
                 .map(ResumeResponse::from).toList());
     }
 
+    /**
+     * 读取当前用户简历解析状态，越权和不存在均由服务拒绝。
+     */
     @Operation(summary = "获取简历解析状态")
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('interview:read')")
@@ -51,6 +57,9 @@ public class ResumeController {
         return Result.success(ResumeResponse.from(resumeService.get(id, SecurityUtils.getCurrentUserId())));
     }
 
+    /**
+     * 重新提交自己的简历解析任务，有效租约期间不重复执行。
+     */
     @Operation(summary = "重试失败的简历解析")
     @PostMapping("/{id}/retry")
     @PreAuthorize("hasAuthority('interview:manage')")
@@ -59,6 +68,9 @@ public class ResumeController {
         return Result.success();
     }
 
+    /**
+     * 隐藏自己的简历版本，历史面试仍保留创建时快照。
+     */
     @Operation(summary = "从简历库隐藏简历")
     @DeleteMapping("/{id}")
     @PreAuthorize("hasAuthority('interview:manage')")

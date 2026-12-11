@@ -15,6 +15,9 @@ public final class QuestionDifficultyPolicy {
     private QuestionDifficultyPolicy() {
     }
 
+    /**
+     * 通过知识深度与解题复杂度矩阵计算 L1～L5；两项输入必须在 1～5 之间，与公司规模无关。
+     */
     public static String level(int knowledgeDepth, int problemComplexity) {
         if (knowledgeDepth < 1 || knowledgeDepth > 5 || problemComplexity < 1 || problemComplexity > 5) {
             throw new IllegalArgumentException("知识深度和解题复杂度必须在 1 至 5 之间");

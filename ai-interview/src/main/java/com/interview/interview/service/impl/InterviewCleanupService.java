@@ -25,6 +25,11 @@ public class InterviewCleanupService {
     @Value("${interview.file.upload-dir:./uploads}")
     private String uploadDir;
 
+    /**
+     * 清理面试私人笔记、问题、个性化缓存及音频，并抹除敏感正文和模型快照。
+     *
+     * <p>独立发布的面经与互动保留；共享简历由其自身生命周期管理。文件删除失败抛异常，数据库事务回滚。</p>
+     */
     @Transactional
     public void purgeInterview(Interview interview) {
         interviewMapper.physicallyDeleteNotes(interview.getId());
@@ -32,9 +37,13 @@ public class InterviewCleanupService {
         interviewMapper.physicallyDeleteQuestions(interview.getId());
         standardCacheMapper.deletePersonalByInterview(interview.getId());
         interviewMapper.markPurged(interview.getId());
+        // 这里只删除本场音频，共享简历和独立发布的面经由各自生命周期管理。
         deleteFile(interview.getAudioFilePath());
     }
 
+    /**
+     * 仅在简历已隐藏且没有面试引用时删除记录，再清理原始文件。
+     */
     @Transactional
     public void purgeResume(UserResume resume) {
         if (resumeMapper.physicallyDelete(resume.getId()) > 0) deleteFile(resume.getFilePath());

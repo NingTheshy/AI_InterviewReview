@@ -23,6 +23,11 @@ public class SpeakerRoleResolver {
     private final AiClientFactory clientFactory;
     private final StructuredOutputInvoker outputInvoker;
 
+    /**
+     * 仅对两名说话人的场景进行角色识别，并验证模型引用的证据确实来自对应说话人。
+     *
+     * <p>证据不足、映射冲突或模型调用失败时保留原结果，不能按开口顺序猜测身份。</p>
+     */
     public TranscriptionResult resolve(TranscriptionResult result, String llmSnapshot) {
         Set<String> speakers = new LinkedHashSet<>();
         result.sentences().forEach(sentence -> {
@@ -83,6 +88,9 @@ public class SpeakerRoleResolver {
         }
     }
 
+    /**
+     * 要求角色证据逐字出现在指定说话人的原句中，避免接受无来源的身份判断。
+     */
     private boolean hasEvidence(List<AsrSentence> sentences, String speakerId, String evidence) {
         return !evidence.isBlank() && sentences.stream().anyMatch(sentence ->
                 speakerId.equals(sentence.speakerId()) && sentence.text().contains(evidence));

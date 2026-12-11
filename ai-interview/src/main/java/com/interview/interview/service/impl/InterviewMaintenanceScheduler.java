@@ -28,6 +28,9 @@ public class InterviewMaintenanceScheduler {
     private final InterviewCleanupService cleanupService;
     private final CommentCleanupService commentCleanupService;
 
+    /**
+     * 应用就绪后恢复租约过期的未完成任务；任务领取仍由数据库条件更新决定。
+     */
     @EventListener(ApplicationReadyEvent.class)
     public void recoverInterruptedTasks() {
         for (Interview interview : interviewMapper.selectRecoverable()) {
@@ -50,6 +53,9 @@ public class InterviewMaintenanceScheduler {
         });
     }
 
+    /**
+     * 定期清理过期评论、超过恢复期的面试及无引用的隐藏简历；逐条调用独立事务服务。
+     */
     @Scheduled(fixedDelayString = "${interview.retention.cleanup-interval-ms:3600000}")
     public void purgeExpiredInterviews() {
         commentCleanupService.purgeExpiredComments();

@@ -37,11 +37,17 @@ public class SpringAiDashScopeAsrClient implements WholeFileAsrClient {
         return transcribeDetailed(audioFile, language).text();
     }
 
+    /**
+     * 使用默认中文上下文转写完整文件；具体模型调用由带上下文的重载执行。
+     */
     @Override
     public TranscriptionResult transcribeDetailed(Path audioFile, String language) {
         return transcribeDetailed(audioFile, language, AsrTranscriptionContext.chinese());
     }
 
+    /**
+     * 将完整本地文件适配为 Spring AI 音频提示，优先读取响应中的句子级元数据。
+     */
     @Override
     public TranscriptionResult transcribeDetailed(Path audioFile, String language, AsrTranscriptionContext context) {
         AudioTranscriptionResponse response = transcriptionModel.call(new AudioTranscriptionPrompt(

@@ -43,6 +43,9 @@ public class RbacBootstrapInitializer implements ApplicationRunner {
     @Value("${interview.security.bootstrap-admin.nickname:系统管理员}")
     private String nickname;
 
+    /**
+     * 仅在系统不存在有效权限管理者且引导配置完整时创建首个管理员，不覆盖已有账号的授权。
+     */
     @Override
     @Transactional
     public void run(ApplicationArguments args) {

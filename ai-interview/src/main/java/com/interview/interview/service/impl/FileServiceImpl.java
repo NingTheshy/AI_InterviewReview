@@ -24,7 +24,7 @@ import java.util.Locale;
 /**
  * 上传文件下载服务。
  *
- * <p>用户下载以面试记录所有权为准；Fun-ASR 下载以短时 HMAC 签名为准。两条路径均在解析文件
+ * <p>用户下载以面试记录所有权为准；DashScope ASR 下载以短时 HMAC 签名为准。两条路径均在解析文件
  * 前限制文件名和规范化路径，防止路径穿越，并支持单区间 Range 以供音频播放器按需读取。</p>
  */
 @Service
@@ -37,6 +37,9 @@ public class FileServiceImpl implements FileService {
     @Value("${interview.file.upload-dir:./uploads}")
     private String uploadDir;
 
+    /**
+     * 以当前用户的面试文件引用校验下载权限；未知文件统一返回不存在，避免泄露他人文件。
+     */
     @Override
     public FileDownload prepareUserDownload(String filename, Long userId, String rangeHeader) {
         validateFilename(filename);
@@ -53,6 +56,9 @@ public class FileServiceImpl implements FileService {
         return prepare(filename, rangeHeader);
     }
 
+    /**
+     * 供已通过管理端权限校验的调用方读取未清理面试音频，包含回收站内记录。
+     */
     @Override
     public FileDownload prepareAdminInterviewAudio(Long interviewId, String rangeHeader) {
         Interview interview = interviewMapper.selectAnyById(interviewId);
@@ -65,7 +71,7 @@ public class FileServiceImpl implements FileService {
     }
 
     /**
-     * 为 Fun-ASR 准备签名授权的完整音频下载。
+     * 为 DashScope ASR 准备签名授权的完整音频下载。
      *
      * <p>该接口不依赖 JWT，因为 DashScope 无法携带用户会话；必须先验签再解析路径，防止签名
      * 校验逻辑成为文件枚举接口。</p>

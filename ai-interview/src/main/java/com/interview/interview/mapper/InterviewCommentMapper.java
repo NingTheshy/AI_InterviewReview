@@ -11,6 +11,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import java.util.List;
 import java.time.LocalDateTime;
 
+/** 评论树查询、并发写入锁及评论回收清理操作。 */
 @Mapper
 public interface InterviewCommentMapper extends BaseMapper<InterviewComment> {
     /** 串行化同一篇面经的评论发表与级联删除。 */
@@ -36,6 +37,9 @@ public interface InterviewCommentMapper extends BaseMapper<InterviewComment> {
     @Select("SELECT * FROM interview_comment WHERE id = #{id}")
     InterviewComment selectAnyById(@Param("id") Long id);
 
+    /**
+     * 分批查询直接子节点，调用方逐层遍历以实现任意深度的级联删除。
+     */
     @Select("""
             <script>
             SELECT id FROM interview_comment WHERE deleted = 0 AND parent_id IN
@@ -44,6 +48,9 @@ public interface InterviewCommentMapper extends BaseMapper<InterviewComment> {
             """)
     List<Long> selectChildIds(@Param("parentIds") List<Long> parentIds);
 
+    /**
+     * 批量隐藏评论并记录七天后的物理清理时间，仅更新当前未删除记录。
+     */
     @Update("""
             <script>
             UPDATE interview_comment SET deleted = 1, deleted_at = NOW(),
@@ -54,6 +61,9 @@ public interface InterviewCommentMapper extends BaseMapper<InterviewComment> {
             """)
     int softDeleteIds(@Param("ids") List<Long> ids);
 
+    /**
+     * 每次最多物理清理 500 条超过保留期的已删除评论，限制单次事务规模。
+     */
     @Delete("DELETE FROM interview_comment WHERE deleted = 1 AND purge_after <= NOW() LIMIT 500")
     int purgeExpiredDeleted();
 
@@ -84,6 +94,9 @@ public interface InterviewCommentMapper extends BaseMapper<InterviewComment> {
                                            @Param("startTime") LocalDateTime startTime,
                                            @Param("endTime") LocalDateTime endTime);
 
+    /**
+     * 供管理端读取正常或已删除评论及父评论上下文，不受公开可见性限制。
+     */
     @Select("""
             SELECT c.*, u.username AS author_username, u.nickname AS author_nickname,
                    e.title AS experience_title, p.content AS parent_content

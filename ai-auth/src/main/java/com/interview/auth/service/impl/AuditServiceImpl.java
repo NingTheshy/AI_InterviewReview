@@ -25,6 +25,9 @@ public class AuditServiceImpl implements AuditService {
     private final PermissionAuditLogMapper auditLogMapper;
     private final ObjectMapper objectMapper;
 
+    /**
+     * 成功审计加入业务事务，使记录与实际变更共同提交或回滚。
+     */
     @Override
     @Transactional(propagation = Propagation.REQUIRED)
     public void recordSuccess(Long operatorUserId, String action, String targetType,
@@ -32,6 +35,9 @@ public class AuditServiceImpl implements AuditService {
         insert(operatorUserId, action, targetType, targetId, beforeData, afterData, true, null);
     }
 
+    /**
+     * 失败审计使用独立事务，避免授权拒绝导致外层回滚时丢失记录。
+     */
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordFailure(Long operatorUserId, String action, String targetType,
@@ -48,6 +54,9 @@ public class AuditServiceImpl implements AuditService {
         return new PageResult<>(result.getRecords(), result.getTotal(), page, size);
     }
 
+    /**
+     * 保存结构化前后值和请求来源；调用方应先移除密钥等不应进入审计的字段。
+     */
     private void insert(Long operatorUserId, String action, String targetType, String targetId,
                         Object beforeData, Object afterData, boolean success, String reason) {
         PermissionAuditLog log = new PermissionAuditLog();

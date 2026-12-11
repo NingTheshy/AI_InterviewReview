@@ -41,11 +41,17 @@ public class RbacServiceImpl implements RbacService {
         return new LinkedHashSet<>(rbacMapper.selectRoleCodesByUserId(userId));
     }
 
+    /**
+     * 返回所有有效角色通过 role_permission 获得的权限并集；管理员没有额外绕过路径。
+     */
     @Override
     public Set<String> getPermissionCodes(Long userId) {
         return new LinkedHashSet<>(rbacMapper.selectPermissionCodesByUserId(userId));
     }
 
+    /**
+     * 为新注册用户关联启用的普通用户角色，缺少预置角色时明确失败。
+     */
     @Override
     @Transactional
     public void assignDefaultRole(Long userId) {
@@ -53,6 +59,11 @@ public class RbacServiceImpl implements RbacService {
         insertUserRole(userId, userRole.getId());
     }
 
+    /**
+     * 事务内整体替换用户角色，防止自改角色、越权授权及撤销最后管理者。
+     *
+     * <p>空集合恢复普通用户角色，管理员同时保留普通用户角色；使用串行化隔离保护并发管理操作。</p>
+     */
     @Override
     @Transactional(isolation = Isolation.SERIALIZABLE)
     public void replaceUserRoles(Long operatorUserId, Long targetUserId, Set<String> roleCodes) {
@@ -98,6 +109,9 @@ public class RbacServiceImpl implements RbacService {
                 String.valueOf(targetUserId), before, normalized);
     }
 
+    /**
+     * 按实际角色权限关系判断是否为最后一个有效权限管理者，避免禁用后无人可授权。
+     */
     @Override
     public void assertCanDisableUser(Long operatorUserId, Long targetUserId) {
         if (!getPermissionCodes(targetUserId).contains(PermissionCodes.USER_ROLE_ASSIGN)) {
@@ -122,6 +136,9 @@ public class RbacServiceImpl implements RbacService {
         }
     }
 
+    /**
+     * 去除空值并统一角色码大小写，使用有序集合消除重复角色。
+     */
     private Set<String> normalizeRoleCodes(Set<String> roleCodes) {
         if (roleCodes == null) {
             return new LinkedHashSet<>();

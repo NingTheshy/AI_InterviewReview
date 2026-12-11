@@ -62,6 +62,9 @@ public class SecurityConfig {
         return source;
     }
 
+    /**
+     * 配置公开资源白名单，其余请求统一认证；具体功能权限由方法授权继续判定。
+     */
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
@@ -103,6 +106,9 @@ public class SecurityConfig {
         return http.build();
     }
 
+    /**
+     * 只放行文件请求的内部异步或错误分发；初次访问仍执行正常授权，避免响应提交后二次认证。
+     */
     private boolean isFileRedispatch(HttpServletRequest request) {
         DispatcherType type = request.getDispatcherType();
         if (type != DispatcherType.ASYNC && type != DispatcherType.ERROR) return false;

@@ -62,6 +62,9 @@ public class SpringAiDeepSeekLlmClient implements LlmClient {
         this.callTimeout = timeout;
     }
 
+    /**
+     * 通过 Spring AI 调用文本模型；普通异常采用有限次指数退避重试，业务异常直接向上抛出。
+     */
     @Override
     public String call(String prompt, String systemPrompt, Long configId) {
         long startTime = System.currentTimeMillis();
@@ -102,9 +105,9 @@ public class SpringAiDeepSeekLlmClient implements LlmClient {
     }
 
     /**
-     * 在线程池中执行同步 Spring AI 调用，避免在异步面试线程上阻塞 Reactor 事件循环。
+     * 将同步 Spring AI 调用放到 boundedElastic 线程池，并在等待结果时应用调用超时。
      *
-     * <p>系统提示可为空；返回空字符串而非 {@code null}，使上层结构化输出处理器能够统一处理。</p>
+     * <p>系统提示可为空；空模型响应转为空字符串，交由上层结构化输出校验处理。</p>
      */
     private String doCall(String prompt, String systemPrompt) {
         List<Message> messages = new ArrayList<>();
@@ -127,7 +130,9 @@ public class SpringAiDeepSeekLlmClient implements LlmClient {
         return response != null ? response : "";
     }
 
-    /** 返回只读配置引用，供诊断和客户端工厂测试确认当前 provider。 */
+    /**
+     * 返回客户端使用的配置对象，供诊断与测试读取；调用方不应修改该共享对象。
+     */
     public AiProviderProperties getProperties() {
         return properties;
     }

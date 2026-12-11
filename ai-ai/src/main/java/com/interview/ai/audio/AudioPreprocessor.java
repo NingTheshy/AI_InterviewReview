@@ -79,11 +79,13 @@ public class AudioPreprocessor {
     }
 
     /**
-     * 为 Fun-ASR 生成完整的单声道 WAV 文件。
+     * 为 DashScope ASR 生成 16kHz、16bit 单声道 WAV 文件。
      *
-     * <p>该方法完全基于文件流工作，不会把长音频加载到 JVM 堆内存。</p>
+     * <p>通过本地文件流转码，不将整段长音频载入 JVM 堆；调用方负责清理输出临时文件。</p>
      *
-     * @return 转换后音频时长（秒）
+     * @param inputFile 原始音频路径
+     * @param outputFile 预处理文件的目标路径
+     * @return 转码后音频时长，单位为秒
      */
     public double preprocessToMonoWav(Path inputFile, Path outputFile) {
         String ffmpegPath = ffmpegResolver.resolve();

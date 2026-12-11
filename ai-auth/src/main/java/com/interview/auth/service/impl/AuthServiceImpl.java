@@ -280,6 +280,7 @@ public class AuthServiceImpl implements AuthService {
                     ErrorCode.NOT_FOUND.getMessage());
         }
 
+        // 当前用户接口统一返回实时角色和权限，前端据此恢复刷新后的权限状态。
         return UserProfileResponse.builder()
                 .id(user.getId())
                 .username(user.getUsername())
@@ -363,6 +364,7 @@ public class AuthServiceImpl implements AuthService {
         if (user == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND.getCode(), ErrorCode.NOT_FOUND.getMessage());
         }
+        // 文件系统不能随数据库事务回滚，因此通过事务回调补偿新旧头像文件。
         String previous = user.getAvatar();
         String next = avatarStorageService.store(file);
         boolean synchronizedTransaction = TransactionSynchronizationManager.isSynchronizationActive();

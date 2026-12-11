@@ -12,6 +12,9 @@ public class CommentCleanupService {
 
     private final InterviewCommentMapper commentMapper;
 
+    /**
+     * 清理一批超过保留期的已删除评论，由调度器周期触发。
+     */
     @Transactional
     public void purgeExpiredComments() {
         commentMapper.purgeExpiredDeleted();
