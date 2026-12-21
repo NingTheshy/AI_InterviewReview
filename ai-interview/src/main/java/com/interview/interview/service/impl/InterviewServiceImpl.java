@@ -1,6 +1,8 @@
 package com.interview.interview.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.interview.interview.dto.InterviewInformationRequest;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -563,6 +565,50 @@ public class InterviewServiceImpl implements InterviewService {
                 .toList();
     }
 
+    /** 行锁保护编辑与评分提交；变更评分上下文时复用原转写重新分析，旧结果保留到成功替换。 */
+    @Override
+    @Transactional
+    public boolean updateInformation(Long id, Long userId, InterviewInformationRequest request) {
+        Interview interview = interviewMapper.selectForUpdate(id);
+        if (interview == null) throw new BusinessException(ErrorCode.INTERVIEW_NOT_FOUND.getCode(),
+                ErrorCode.INTERVIEW_NOT_FOUND.getMessage());
+        if (!userId.equals(interview.getUserId())) throw new BusinessException(
+                ErrorCode.INTERVIEW_ACCESS_DENIED.getCode(), ErrorCode.INTERVIEW_ACCESS_DENIED.getMessage());
+        if (Integer.valueOf(InterviewStatus.PROCESSING.getCode()).equals(interview.getStatus())) {
+            throw badRequest("面试正在处理中，请完成或取消后再编辑");
+        }
+        String position = trimToNull(request.getPositionTitle());
+        String jd = trimToNull(request.getJdText());
+        if (position == null || jd == null || request.getInterviewType() == null
+                || !INTERVIEW_TYPES.contains(request.getInterviewType())) {
+            throw badRequest("岗位、JD不能为空，且面试类型必须合法");
+        }
+        String industry = trimToNull(request.getIndustry());
+        // 整场面试类型用于分类展示，不传入评分模型；实际题型由问答识别生成。
+        boolean contextChanged = !java.util.Objects.equals(position, interview.getPositionTitle())
+                || !java.util.Objects.equals(jd, interview.getJdText());
+        interview.setTitle(defaultTitle(request.getTitle(), trimToNull(request.getCompanyName()), position));
+        if (interview.getTitle().length() > 200) throw badRequest("标题不能超过200个字符，请填写较短的标题");
+        interview.setCompanyName(trimToNull(request.getCompanyName()));
+        interview.setPositionTitle(position);
+        interview.setIndustry(industry);
+        interview.setInterviewRound(trimToNull(request.getInterviewRound()));
+        interview.setInterviewAt(request.getInterviewAt());
+        interview.setInterviewType(request.getInterviewType());
+        interview.setJdText(jd);
+        // 显式 SET 允许用户清空选填字段，避免 updateById 的忽略 null 策略保留旧值。
+        interviewMapper.update(null, new LambdaUpdateWrapper<Interview>().eq(Interview::getId, id)
+                .set(Interview::getTitle, interview.getTitle()).set(Interview::getCompanyName, interview.getCompanyName())
+                .set(Interview::getPositionTitle, position).set(Interview::getIndustry, industry)
+                .set(Interview::getInterviewRound, interview.getInterviewRound())
+                .set(Interview::getInterviewAt, interview.getInterviewAt())
+                .set(Interview::getInterviewType, interview.getInterviewType()).set(Interview::getJdText, jd));
+        boolean reanalyze = contextChanged && interview.getTranscriptSegments() != null
+                && !interview.getTranscriptSegments().isBlank();
+        if (reanalyze) startReanalysis(interview);
+        return reanalyze;
+    }
+
     /**
      * 校验所有权及七天恢复期限后恢复原记录；无需重跑模型。
      */
@@ -675,7 +721,8 @@ public class InterviewServiceImpl implements InterviewService {
             } catch (RuntimeException e) {
                 Interview current = interviewMapper.selectById(interviewId);
                 if (current != null && token.equals(current.getProcessingToken())) {
-                    current.setStatus(InterviewStatus.COMPLETED.getCode());
+                    current.setStatus(current.getOverallScore() == null
+                            ? InterviewStatus.FAILED.getCode() : InterviewStatus.COMPLETED.getCode());
                     current.setReanalysisStatus("FAILED");
                     current.setReanalysisError("系统任务队列繁忙，请稍后重试");
                     current.setProcessingToken(null);

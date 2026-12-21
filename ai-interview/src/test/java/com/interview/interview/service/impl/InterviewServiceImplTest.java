@@ -336,6 +336,98 @@ class InterviewServiceImplTest {
         }
     }
 
+    @Nested
+    @DisplayName("编辑面试信息与自动重评")
+    class InformationTest {
+        @BeforeEach
+        void initializeMappingMetadata() {
+            com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                    new org.apache.ibatis.builder.MapperBuilderAssistant(
+                            new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""), Interview.class);
+        }
+
+        private com.interview.interview.dto.InterviewInformationRequest request() {
+            testInterview.setPositionTitle("Java开发");
+            testInterview.setIndustry("互联网");
+            testInterview.setInterviewType("coding");
+            testInterview.setJdText("熟悉Java");
+            testInterview.setTranscriptSegments("[]");
+            when(interviewMapper.selectForUpdate(TEST_INTERVIEW_ID)).thenReturn(testInterview);
+            var request = new com.interview.interview.dto.InterviewInformationRequest();
+            request.setTitle("新标题"); request.setPositionTitle("Java开发");
+            request.setIndustry("互联网"); request.setInterviewType("coding"); request.setJdText("熟悉Java");
+            return request;
+        }
+
+        @Test void metadataOnlyDoesNotReanalyzeAndCanClearOptionalFields() {
+            var request = request(); request.setIndustry(""); request.setInterviewAt(null);
+            assertFalse(interviewService.updateInformation(TEST_INTERVIEW_ID, TEST_USER_ID, request));
+            assertNull(testInterview.getCompanyName()); assertNull(testInterview.getIndustry());
+            verify(interviewMapper).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+            verifyNoInteractions(interviewAsyncService, aiClientFactory);
+        }
+
+        private void assertReanalyzes(com.interview.interview.dto.InterviewInformationRequest request) {
+            testInterview.setOverallScore(65);
+            when(aiClientFactory.snapshotDefault(any())).thenReturn("new-snapshot");
+            assertTrue(interviewService.updateInformation(TEST_INTERVIEW_ID, TEST_USER_ID, request));
+            assertEquals(65, testInterview.getOverallScore());
+            assertEquals("PROCESSING", testInterview.getReanalysisStatus());
+            assertEquals("new-snapshot", testInterview.getLlmConfigSnapshot());
+            verify(interviewAsyncService).reanalyzeInterview(eq(TEST_INTERVIEW_ID), anyString());
+            verify(interviewAsyncService, never()).processInterview(anyLong(), anyString());
+        }
+        @Test void positionChangeReanalyzes() {
+            var value = request(); value.setPositionTitle("Python开发"); assertReanalyzes(value);
+        }
+        @Test void typeChangeOnlySavesWithoutReanalysis() {
+            var value = request(); value.setInterviewType("behavioral");
+            assertFalse(interviewService.updateInformation(TEST_INTERVIEW_ID, TEST_USER_ID, value));
+            assertEquals("behavioral", testInterview.getInterviewType());
+            verify(interviewMapper).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+            verifyNoInteractions(interviewAsyncService, aiClientFactory);
+        }
+        @Test void jdChangeReanalyzes() {
+            var value = request(); value.setJdText("熟悉Spring"); assertReanalyzes(value);
+        }
+        @Test void missingTranscriptSavesWithoutCallingModels() {
+            var value = request(); value.setJdText("新JD");
+            testInterview.setStatus(InterviewStatus.FAILED.getCode()); testInterview.setTranscriptSegments(null);
+            assertFalse(interviewService.updateInformation(TEST_INTERVIEW_ID, TEST_USER_ID, value));
+            verifyNoInteractions(interviewAsyncService, aiClientFactory);
+        }
+        @Test void ownerIsRequired() {
+            var value = request();
+            assertThrows(BusinessException.class, () -> interviewService.updateInformation(TEST_INTERVIEW_ID, 999L, value));
+            verify(interviewMapper, never()).update(isNull(), any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+        }
+        @Test void processingInterviewCannotBeEdited() {
+            var value = request(); testInterview.setStatus(InterviewStatus.PROCESSING.getCode());
+            assertThrows(BusinessException.class, () -> interviewService.updateInformation(TEST_INTERVIEW_ID, TEST_USER_ID, value));
+            verifyNoInteractions(interviewAsyncService);
+        }
+        @Test void anotherActiveInterviewPreventsReanalysis() {
+            var value = request(); value.setJdText("新JD");
+            when(interviewMapper.selectActiveForUpdate(TEST_USER_ID)).thenReturn(new Interview());
+            assertThrows(BusinessException.class, () -> interviewService.updateInformation(TEST_INTERVIEW_ID, TEST_USER_ID, value));
+            verifyNoInteractions(interviewAsyncService);
+        }
+        @Test void blankJdIsRejected() {
+            var value = request(); value.setJdText(" ");
+            assertThrows(BusinessException.class, () -> interviewService.updateInformation(TEST_INTERVIEW_ID, TEST_USER_ID, value));
+        }
+        @Test void failedQueueSubmissionKeepsExistingScore() {
+            var value = request(); value.setJdText("新JD"); testInterview.setOverallScore(65);
+            when(interviewMapper.selectById(TEST_INTERVIEW_ID)).thenReturn(testInterview);
+            doThrow(new java.util.concurrent.RejectedExecutionException()).when(interviewAsyncService)
+                    .reanalyzeInterview(eq(TEST_INTERVIEW_ID), anyString());
+            assertTrue(interviewService.updateInformation(TEST_INTERVIEW_ID, TEST_USER_ID, value));
+            assertEquals(65, testInterview.getOverallScore());
+            assertEquals(InterviewStatus.COMPLETED.getCode(), testInterview.getStatus());
+            assertEquals("FAILED", testInterview.getReanalysisStatus());
+        }
+    }
+
     private void stubUploadDependencies() {
         UserResume resume = new UserResume();
         resume.setId(10L);

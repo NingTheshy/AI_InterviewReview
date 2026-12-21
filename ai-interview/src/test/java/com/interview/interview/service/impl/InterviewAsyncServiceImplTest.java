@@ -94,6 +94,24 @@ class InterviewAsyncServiceImplTest {
     }
 
     @Test
+    @DisplayName("信息修改后的重评失败保留旧评分，且不调用ASR")
+    void reanalysisFailurePreservesPreviousScore() {
+        testInterview.setOverallScore(65);
+        testInterview.setTranscriptText("原始转写");
+        testInterview.setTranscriptSegments("[]");
+        when(interviewMapper.selectById(TEST_INTERVIEW_ID)).thenReturn(testInterview);
+        when(interviewMapper.ownsTask(TEST_INTERVIEW_ID, "test-token")).thenReturn(1);
+        when(standardCacheService.load(testInterview)).thenReturn(List.of());
+        when(scoringService.analyzeWithRubricSnapshot(any(), any(), any(), any(), any(), any(), any(), anyList()))
+                .thenThrow(new IllegalStateException("文本模型暂时不可用"));
+        interviewAsyncService.reanalyzeInterview(TEST_INTERVIEW_ID, "test-token");
+        org.junit.jupiter.api.Assertions.assertEquals(65, testInterview.getOverallScore());
+        verify(interviewMapper).failReanalysis(eq(TEST_INTERVIEW_ID), eq("test-token"),
+                eq(InterviewStatus.COMPLETED.getCode()), anyString());
+        verifyNoInteractions(transcriptionService, scoreResultParser);
+    }
+
+    @Test
     @DisplayName("异步处理 - 面试记录不存在")
     void processInterview_NotFound() {
         when(interviewMapper.selectById(TEST_INTERVIEW_ID)).thenReturn(null);

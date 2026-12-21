@@ -120,8 +120,12 @@ public interface InterviewService {
     /** 已完成面试只重新执行问答识别和评分。 */
     void reanalyze(Long id, Long userId);
 
-    /** 仅修改标题，其他创建上下文保持不可变。 */
+    /** 兼容旧客户端的标题修改入口；完整信息编辑使用 updateInformation。 */
     void updateTitle(Long id, Long userId, String title);
+
+    /** 保存本人面试信息；评分上下文变化且有转写时自动重评，返回是否启动重评。 */
+    boolean updateInformation(Long id, Long userId,
+            com.interview.interview.dto.InterviewInformationRequest request);
 
     /** 查询当前用户七天内可恢复的面试。 */
     List<InterviewListResponse> recycleBin(Long userId);

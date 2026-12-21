@@ -912,7 +912,8 @@ LLM 只保留 DeepSeek，不开放其他文本 provider。ASR provider 固定为
 | POST | /interviews/{id}/retry | 从失败或取消阶段继续处理 | 是 |
 | POST | /interviews/{id}/cancel | 取消处理中任务 | 是 |
 | POST | /interviews/{id}/reanalyze | 对已完成面试重新识别问答并评分 | 是 |
-| PUT | /interviews/{id}/title | 修改标题 | 是 |
+| PUT | /interviews/{id}/title | 修改标题（兼容旧客户端） | 是 |
+| PUT | /interviews/{id}/information | 编辑本人面试信息及岗位 JD；返回是否启动重新分析 | 是 |
 | GET | /interviews/recycle-bin | 查看 7 天回收站 | 是 |
 | POST | /interviews/{id}/restore | 恢复回收站面试 | 是 |
 | PUT | /interviews/{id}/speaker-roles | 校正说话人角色并重评 | 是 |

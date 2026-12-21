@@ -8,6 +8,7 @@ import com.interview.interview.dto.InterviewListResponse;
 import com.interview.interview.dto.InterviewStatusResponse;
 import com.interview.interview.dto.SpeakerRoleMappingRequest;
 import com.interview.interview.dto.InterviewTitleRequest;
+import com.interview.interview.dto.InterviewInformationRequest;
 import com.interview.interview.service.InterviewService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -186,6 +187,15 @@ public class InterviewController {
     public Result<Void> updateTitle(@PathVariable Long id, @Valid @RequestBody InterviewTitleRequest request) {
         interviewService.updateTitle(id, SecurityUtils.getCurrentUserId(), request.getTitle());
         return Result.success();
+    }
+
+    /** 保存本人面试信息；返回是否已提交基于原转写的重新分析。 */
+    @Operation(summary = "编辑面试信息和岗位JD，必要时自动重新分析")
+    @PutMapping("/{id}/information")
+    @PreAuthorize("hasAuthority('interview:manage')")
+    public Result<Boolean> updateInformation(@PathVariable Long id,
+            @Valid @RequestBody InterviewInformationRequest request) {
+        return Result.success(interviewService.updateInformation(id, SecurityUtils.getCurrentUserId(), request));
     }
 
     /**
