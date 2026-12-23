@@ -1,5 +1,7 @@
 # AI 面试复盘系统（后端）
 
+自定义 SQL 统一维护在各业务模块的 `src/main/resources/mapper/*.xml`，Java Mapper 接口保留方法签名、参数绑定和注释，通用 CRUD 继续复用 `BaseMapper`。应用使用 `classpath*:mapper/**/*.xml` 扫描各模块的映射文件。
+
 基于 Java 17、Spring Boot 3 的多模块服务。用户上传 PDF 简历并等待解析完成后，可绑定该简历上传面试录音。系统异步完成语音转写、问答识别和量表评分，保存可回放的转写、逐题证据与改进建议。
 
 本仓库为后端工程；前端位于独立的 `AI_InterviewReview_front` 工程。本文以当前代码、`application.yml` 和 `sql/` 下的脚本为准。

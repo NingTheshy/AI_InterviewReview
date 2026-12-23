@@ -58,6 +58,8 @@ spring:
     default-property-inclusion: non_null
 
 mybatis-plus:
+  # 扫描所有业务模块 JAR 中的 XML，自定义 SQL 统一放在 resources/mapper。
+  mapper-locations: classpath*:mapper/**/*.xml
   configuration:
     map-underscore-to-camel-case: true
   global-config:

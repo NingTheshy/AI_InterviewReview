@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.interview.auth.mapper.UserRoleMapper">
+
+    <delete id="deleteByUserId">
+        DELETE FROM user_role WHERE user_id = #{userId}
+    </delete>
+
+    <insert id="insertRelation">
+        INSERT INTO user_role (user_id, role_id, created_at) VALUES (#{userId}, #{roleId}, #{createdAt})
+    </insert>
+
+</mapper>

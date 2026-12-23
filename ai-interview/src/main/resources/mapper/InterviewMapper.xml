@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.interview.interview.mapper.InterviewMapper">
+
+    <select id="selectAdminPage" resultType="com.interview.interview.entity.Interview">
+        SELECT i.* FROM interview i LEFT JOIN user u ON u.id=i.user_id WHERE i.purged_at IS NULL
+        <if test='title != null and title != ""'>AND i.title LIKE CONCAT('%',#{title},'%') </if>
+        <if test='userKeyword != null and userKeyword != ""'>AND (u.username LIKE CONCAT('%',#{userKeyword},'%') OR u.nickname LIKE CONCAT('%',#{userKeyword},'%') OR CAST(i.user_id AS CHAR)=#{userKeyword}) </if>
+        <if test='company != null and company != ""'>AND i.company_name LIKE CONCAT('%',#{company},'%') </if>
+        <if test='position != null and position != ""'>AND i.position_title LIKE CONCAT('%',#{position},'%') </if>
+        <if test='status != null'>AND i.status=#{status} </if>
+        <if test='deleted != null'>AND i.deleted=#{deleted} </if>
+        <if test='from != null'>AND i.created_at &gt;= #{from} </if>
+        <if test='to != null'>AND i.created_at &lt;= #{to} </if>
+        ORDER BY i.created_at DESC, i.id DESC
+    </select>
+
+    <select id="selectActiveForUpdate" resultType="com.interview.interview.entity.Interview">
+        SELECT * FROM interview WHERE user_id=#{userId} AND status=0 AND deleted=0 LIMIT 1 FOR UPDATE
+    </select>
+
+    <update id="claimTask">
+        UPDATE interview SET processing_token=#{token}, lease_expires_at=#{leaseExpiresAt}, heartbeat_at=NOW(), status=0 WHERE id=#{id} AND deleted=0 AND (processing_token IS NULL OR lease_expires_at IS NULL OR lease_expires_at &lt; NOW())
+    </update>
+
+    <update id="heartbeat">
+        UPDATE interview SET heartbeat_at=NOW(), lease_expires_at=#{leaseExpiresAt} WHERE id=#{id} AND processing_token=#{token} AND deleted=0
+    </update>
+
+    <update id="completeTask">
+        UPDATE interview SET status=1, processing_step=4, processing_token=NULL, lease_expires_at=NULL, heartbeat_at=NOW(), last_error_code=NULL, error_message=NULL WHERE id=#{id} AND processing_token=#{token} AND status=0 AND deleted=0
+    </update>
+
+    <update id="completeReanalysis">
+        UPDATE interview SET status=1, processing_step=4, reanalysis_status='COMPLETED', reanalysis_error=NULL, processing_token=NULL, lease_expires_at=NULL, heartbeat_at=NOW(), last_error_code=NULL, error_message=NULL WHERE id=#{id} AND processing_token=#{token} AND status=0 AND deleted=0
+    </update>
+
+    <update id="failReanalysis">
+        UPDATE interview SET status=#{fallbackStatus}, reanalysis_status='FAILED', reanalysis_error=#{message}, processing_token=NULL, lease_expires_at=NULL, heartbeat_at=NOW() WHERE id=#{id} AND processing_token=#{token} AND deleted=0
+    </update>
+
+    <update id="finishTaskWithError">
+        UPDATE interview SET status=#{status}, processing_token=NULL, lease_expires_at=NULL, heartbeat_at=NOW(), last_error_code=#{errorCode}, error_message=#{message} WHERE id=#{id} AND processing_token=#{token} AND deleted=0
+    </update>
+
+    <select id="selectRecoverable" resultType="com.interview.interview.entity.Interview">
+        SELECT * FROM interview WHERE status=0 AND deleted=0 AND (lease_expires_at IS NULL OR lease_expires_at &lt; NOW())
+    </select>
+
+    <select id="ownsTask" resultType="int">
+        SELECT COUNT(*) FROM interview WHERE id=#{id} AND processing_token=#{token} AND deleted=0
+    </select>
+
+    <select id="selectForUpdate" resultType="com.interview.interview.entity.Interview">
+        SELECT * FROM interview WHERE id=#{id} AND deleted=0 FOR UPDATE
+    </select>
+
+    <select id="selectDeletedById" resultType="com.interview.interview.entity.Interview">
+        SELECT * FROM interview WHERE id=#{id} AND deleted=1
+    </select>
+
+    <select id="selectAnyById" resultType="com.interview.interview.entity.Interview">
+        SELECT * FROM interview WHERE id=#{id}
+    </select>
+
+    <select id="selectRecycleBin" resultType="com.interview.interview.entity.Interview">
+        SELECT * FROM interview WHERE user_id=#{userId} AND deleted=1 AND purged_at IS NULL ORDER BY deleted_at DESC
+    </select>
+
+    <update id="moveToRecycleBin">
+        UPDATE interview SET deleted=1, deleted_at=NOW(), purge_after=DATE_ADD(NOW(), INTERVAL 7 DAY), processing_token=NULL, lease_expires_at=NULL WHERE id=#{id} AND user_id=#{userId} AND deleted=0
+    </update>
+
+    <update id="restore">
+        UPDATE interview SET deleted=0, deleted_at=NULL, purge_after=NULL WHERE id=#{id} AND user_id=#{userId} AND deleted=1 AND purged_at IS NULL AND purge_after&gt;NOW()
+    </update>
+
+    <select id="selectExpiredDeleted" resultType="com.interview.interview.entity.Interview">
+        SELECT * FROM interview WHERE deleted=1 AND purged_at IS NULL AND purge_after&lt;=NOW()
+    </select>
+
+    <delete id="physicallyDeleteQuestions">
+        DELETE FROM interview_question WHERE interview_id=#{interviewId}
+    </delete>
+
+    <delete id="physicallyDeleteNotes">
+        DELETE FROM interview_note WHERE interview_id=#{interviewId}
+    </delete>
+
+    <delete id="physicallyDeleteComments">
+        DELETE c FROM interview_comment c JOIN interview_experience e ON c.experience_id=e.id WHERE e.interview_id=#{interviewId}
+    </delete>
+
+    <delete id="physicallyDeleteShares">
+        DELETE FROM interview_experience WHERE interview_id=#{interviewId}
+    </delete>
+
+    <update id="markPurged">
+        UPDATE interview SET audio_file_path=NULL, audio_file_size=NULL, resume_file_path=NULL, resume_text=NULL, jd_text=NULL, transcript_text=NULL, transcript_segments=NULL, dialogue_turns=NULL, overall_score=NULL, dimension_content=NULL, dimension_logic=NULL, dimension_expression=NULL, dimension_professional=NULL, dimension_communication=NULL, improvement_summary=NULL, strengths=NULL, weaknesses=NULL, asr_config_snapshot=NULL, llm_config_snapshot=NULL, resume_id=NULL, purged_at=NOW() WHERE id=#{id} AND deleted=1
+    </update>
+
+    <delete id="physicallyDeleteFavorites">
+        DELETE FROM interview_favorite WHERE interview_id=#{interviewId}
+    </delete>
+
+</mapper>

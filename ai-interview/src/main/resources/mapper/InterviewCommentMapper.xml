@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.interview.interview.mapper.InterviewCommentMapper">
+
+    <select id="lockExperience" resultType="java.lang.Long">
+        SELECT id FROM interview_experience WHERE id = #{experienceId} FOR UPDATE
+    </select>
+
+    <select id="selectThreadPage" resultType="com.interview.interview.entity.InterviewComment">
+        SELECT c.*, (SELECT COUNT(*) FROM interview_comment child WHERE child.parent_id = c.id AND child.deleted = 0) AS reply_count
+        FROM interview_comment c
+        WHERE c.experience_id = #{experienceId} AND c.deleted = 0
+        <choose>
+        <when test="parentId == null">AND c.parent_id IS NULL</when>
+        <otherwise>AND c.parent_id = #{parentId}</otherwise>
+        </choose>
+        ORDER BY c.created_at DESC, c.id DESC
+    </select>
+
+    <select id="selectAnyById" resultType="com.interview.interview.entity.InterviewComment">
+        SELECT * FROM interview_comment WHERE id = #{id}
+    </select>
+
+    <select id="selectChildIds" resultType="java.lang.Long">
+        SELECT id FROM interview_comment WHERE deleted = 0 AND parent_id IN
+        <foreach collection="parentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <update id="softDeleteIds">
+        UPDATE interview_comment SET deleted = 1, deleted_at = NOW(),
+               purge_after = DATE_ADD(NOW(), INTERVAL 7 DAY), updated_at = NOW()
+        WHERE deleted = 0 AND id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+
+    <delete id="purgeExpiredDeleted">
+        DELETE FROM interview_comment WHERE deleted = 1 AND purge_after &lt;= NOW() LIMIT 500
+    </delete>
+
+    <select id="selectAdminPage" resultType="com.interview.interview.entity.InterviewComment">
+        SELECT c.*, u.username AS author_username, u.nickname AS author_nickname,
+               e.title AS experience_title, p.content AS parent_content
+        FROM interview_comment c
+        LEFT JOIN user u ON u.id = c.user_id
+        LEFT JOIN interview_experience e ON e.id = c.experience_id
+        LEFT JOIN interview_comment p ON p.id = c.parent_id
+        WHERE c.deleted = #{status}
+        <if test="keyword != null and keyword != ''">AND c.content LIKE CONCAT('%', #{keyword}, '%')</if>
+        <if test="author != null and author != ''">AND (u.username LIKE CONCAT('%', #{author}, '%') OR u.nickname LIKE CONCAT('%', #{author}, '%'))</if>
+        <if test="experience != null and experience != ''">AND e.title LIKE CONCAT('%', #{experience}, '%')</if>
+        <if test="userId != null">AND c.user_id = #{userId}</if>
+        <if test="startTime != null">AND c.created_at &gt;= #{startTime}</if>
+        <if test="endTime != null">AND c.created_at &lt;= #{endTime}</if>
+        ORDER BY c.created_at DESC, c.id DESC
+    </select>
+
+    <select id="selectAdminById" resultType="com.interview.interview.entity.InterviewComment">
+        SELECT c.*, u.username AS author_username, u.nickname AS author_nickname,
+               e.title AS experience_title, p.content AS parent_content
+        FROM interview_comment c
+        LEFT JOIN user u ON u.id = c.user_id
+        LEFT JOIN interview_experience e ON e.id = c.experience_id
+        LEFT JOIN interview_comment p ON p.id = c.parent_id
+        WHERE c.id = #{id}
+    </select>
+
+</mapper>

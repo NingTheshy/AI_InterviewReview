@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.interview.interview.mapper.UserResumeMapper">
+
+    <select id="findReusable" resultType="com.interview.interview.entity.UserResume">
+        SELECT * FROM user_resume WHERE user_id=#{userId} AND content_hash=#{contentHash} AND deleted=0 ORDER BY id DESC LIMIT 1
+    </select>
+
+    <update id="claimParse">
+        UPDATE user_resume SET processing_token=#{token}, lease_expires_at=#{leaseExpiresAt}, heartbeat_at=NOW(), parse_status=0, parse_error=NULL WHERE id=#{id} AND deleted=0 AND (processing_token IS NULL OR lease_expires_at IS NULL OR lease_expires_at&lt;NOW())
+    </update>
+
+    <select id="ownsParse" resultType="int">
+        SELECT COUNT(*) FROM user_resume WHERE id=#{id} AND processing_token=#{token} AND deleted=0
+    </select>
+
+    <update id="failParse">
+        UPDATE user_resume SET parse_status=2, parse_error=#{message}, processing_token=NULL, lease_expires_at=NULL, heartbeat_at=NOW() WHERE id=#{id} AND processing_token=#{token} AND deleted=0
+    </update>
+
+    <select id="selectRecoverable" resultType="com.interview.interview.entity.UserResume">
+        SELECT * FROM user_resume WHERE parse_status=0 AND deleted=0 AND (lease_expires_at IS NULL OR lease_expires_at&lt;NOW())
+    </select>
+
+    <select id="countInterviewReferences" resultType="int">
+        SELECT COUNT(*) FROM interview WHERE resume_id=#{resumeId}
+    </select>
+
+    <select id="selectHiddenUnreferenced" resultType="com.interview.interview.entity.UserResume">
+        SELECT r.* FROM user_resume r WHERE r.deleted=1 AND NOT EXISTS (SELECT 1 FROM interview i WHERE i.resume_id=r.id) LIMIT 100
+    </select>
+
+    <delete id="physicallyDelete">
+        DELETE FROM user_resume WHERE id=#{id} AND deleted=1 AND NOT EXISTS (SELECT 1 FROM interview i WHERE i.resume_id=#{id})
+    </delete>
+
+</mapper>

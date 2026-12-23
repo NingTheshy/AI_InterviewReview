@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.interview.admin.mapper.AdminAuditLookupMapper">
+
+    <select id="selectConfigLabels" resultType="com.interview.admin.mapper.AdminAuditLookupMapper$ConfigLabel">
+        SELECT id, config_name AS configName FROM ai_config WHERE id IN
+        <foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach>
+    </select>
+
+</mapper>

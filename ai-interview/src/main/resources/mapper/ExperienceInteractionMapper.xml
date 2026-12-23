@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.interview.interview.mapper.ExperienceInteractionMapper">
+
+    <update id="incrementView">
+        UPDATE interview_experience SET view_count=view_count+1 WHERE id=#{experienceId}
+    </update>
+
+    <select id="countComments" resultType="int">
+        SELECT COUNT(*) FROM interview_comment WHERE experience_id=#{experienceId} AND deleted=0
+    </select>
+
+    <insert id="addLike">
+        INSERT IGNORE INTO experience_like (experience_id,user_id) VALUES (#{experienceId},#{userId})
+    </insert>
+
+    <delete id="removeLike">
+        DELETE FROM experience_like WHERE experience_id=#{experienceId} AND user_id=#{userId}
+    </delete>
+
+    <insert id="addFavorite">
+        INSERT IGNORE INTO experience_favorite (experience_id,user_id) VALUES (#{experienceId},#{userId})
+    </insert>
+
+    <delete id="removeFavorite">
+        DELETE FROM experience_favorite WHERE experience_id=#{experienceId} AND user_id=#{userId}
+    </delete>
+
+    <select id="hasLike" resultType="int">
+        SELECT COUNT(*) FROM experience_like WHERE experience_id=#{experienceId} AND user_id=#{userId}
+    </select>
+
+    <select id="hasFavorite" resultType="int">
+        SELECT COUNT(*) FROM experience_favorite WHERE experience_id=#{experienceId} AND user_id=#{userId}
+    </select>
+
+    <update id="changeLikeCount">
+        UPDATE interview_experience SET like_count=GREATEST(0,like_count+#{delta}) WHERE id=#{experienceId}
+    </update>
+
+    <update id="changeFavoriteCount">
+        UPDATE interview_experience SET favorite_count=GREATEST(0,favorite_count+#{delta}) WHERE id=#{experienceId}
+    </update>
+
+    <delete id="clearLikes">
+        DELETE FROM experience_like WHERE experience_id=#{experienceId}
+    </delete>
+
+    <delete id="clearFavorites">
+        DELETE FROM experience_favorite WHERE experience_id=#{experienceId}
+    </delete>
+
+    <delete id="clearComments">
+        DELETE FROM interview_comment WHERE experience_id=#{experienceId}
+    </delete>
+
+    <select id="favoriteIds" resultType="java.lang.Long">
+        SELECT f.experience_id FROM experience_favorite f JOIN interview_experience e ON e.id=f.experience_id WHERE f.user_id=#{userId} AND e.publish_status='PUBLISHED' AND e.moderation_status='NORMAL' AND e.deleted=0 ORDER BY f.created_at DESC LIMIT #{offset},#{size}
+    </select>
+
+    <select id="favoriteTotal" resultType="long">
+        SELECT COUNT(*) FROM experience_favorite f JOIN interview_experience e ON e.id=f.experience_id WHERE f.user_id=#{userId} AND e.publish_status='PUBLISHED' AND e.moderation_status='NORMAL' AND e.deleted=0
+    </select>
+
+</mapper>
