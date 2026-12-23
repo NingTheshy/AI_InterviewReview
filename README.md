@@ -78,9 +78,19 @@ mvn clean package
 java -jar ai-web/target/ai-web-1.0.0-SNAPSHOT.jar
 ```
 
-`mvn clean package` 会运行测试并打包。只运行测试可执行 `mvn test`。本仓库的 [`.mvn-settings.xml`](.mvn-settings.xml) 写有本机绝对 Maven 仓库路径，其他机器通常应使用自己的 Maven 默认设置。
+`mvn clean package` 会运行测试并打包。只运行测试可执行 `mvn test`。本地仓库路径使用本机 Maven 设置，也可通过 `-Dmaven.repo.local` 显式指定。
 
-当前 Windows 开发机如需使用该仓库路径，可将构建命令改为 `mvn -s .mvn-settings.xml clean package`。
+当前 Windows 开发机使用 Maven 3.8.4 和 `D:\Maven\repository`，可在 PowerShell 中执行：
+
+```powershell
+# 运行测试并打包
+& 'D:\Maven\apache-maven-3.8.4\bin\mvn.cmd' '-Dmaven.repo.local=D:\Maven\repository' clean package
+
+# 仅运行测试
+& 'D:\Maven\apache-maven-3.8.4\bin\mvn.cmd' '-Dmaven.repo.local=D:\Maven\repository' test
+```
+
+其他开发环境应使用各自的 Maven 安装位置和本地仓库路径。
 
 默认服务地址为 `http://localhost:8080`。开发环境接口文档为 `http://localhost:8080/swagger-ui.html`（Knife4j：`/doc.html`）；生产环境不会公开放行文档入口。上传文件默认保存在 `./uploads`，部署时应持久化该目录。
 
