@@ -14,9 +14,4 @@ public interface InterviewResourceAccessService {
     /** 校验问题属于指定面试，且该面试属于当前用户。 */
     void requireOwnedQuestion(Long interviewId, Long questionId, Long userId);
 
-    /** 校验面试属于当前用户，供私人题目收藏等旧调用点使用。 */
-    void requireVisibleInterview(Long interviewId, Long userId);
-
-    /** 校验问题属于指定面试，且该面试属于当前用户。 */
-    void requireVisibleQuestion(Long interviewId, Long questionId, Long userId);
 }

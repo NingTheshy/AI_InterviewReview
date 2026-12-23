@@ -59,9 +59,6 @@ public enum ErrorCode {
     PROCESSING_FAILED(3003, "面试处理失败"),
     AI_CONFIG_NOT_TESTED(3004, "AI配置尚未通过连接测试"),
 
-    // 收藏模块 4xxx
-    FAVORITE_EXISTS(4002, "该问题已收藏"),
-
     // 管理员模块 5xxx
     ADMIN_REQUIRED(5001, "无权限访问，需要管理员权限"),
     USER_DISABLED_BY_ADMIN(5002, "用户已被禁用"),

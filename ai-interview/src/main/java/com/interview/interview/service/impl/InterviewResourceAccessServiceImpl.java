@@ -11,7 +11,7 @@ import com.interview.interview.service.InterviewResourceAccessService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-/** 统一实现面试、问题的所有权与可见性校验。 */
+/** 统一实现面试、问题的所有权校验。 */
 @Service
 @RequiredArgsConstructor
 public class InterviewResourceAccessServiceImpl implements InterviewResourceAccessService {
@@ -31,18 +31,6 @@ public class InterviewResourceAccessServiceImpl implements InterviewResourceAcce
     @Override
     public void requireOwnedQuestion(Long interviewId, Long questionId, Long userId) {
         requireOwnedInterview(interviewId, userId);
-        requireQuestionInInterview(interviewId, questionId);
-    }
-
-    @Override
-    public void requireVisibleInterview(Long interviewId, Long userId) {
-        // 公开面经只开放独立快照。原面试问题和私人题目收藏仍只属于面试所有者。
-        requireOwnedInterview(interviewId, userId);
-    }
-
-    @Override
-    public void requireVisibleQuestion(Long interviewId, Long questionId, Long userId) {
-        requireVisibleInterview(interviewId, userId);
         requireQuestionInInterview(interviewId, questionId);
     }
 

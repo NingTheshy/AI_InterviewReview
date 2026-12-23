@@ -21,13 +21,13 @@ class InterviewResourceAccessServiceImplTest {
     @InjectMocks InterviewResourceAccessServiceImpl service;
 
     @Test
-    void publishedExperienceDoesNotExposeOriginalInterviewQuestions() {
+    void otherUserCannotAccessOriginalInterviewQuestions() {
         Interview interview = new Interview();
         interview.setId(10L);
         interview.setUserId(1L);
         when(interviewMapper.selectById(10L)).thenReturn(interview);
 
-        assertThrows(BusinessException.class, () -> service.requireVisibleQuestion(10L, 5L, 2L));
-        assertDoesNotThrow(() -> service.requireVisibleInterview(10L, 1L));
+        assertThrows(BusinessException.class, () -> service.requireOwnedQuestion(10L, 5L, 2L));
+        assertDoesNotThrow(() -> service.requireOwnedInterview(10L, 1L));
     }
 }

@@ -27,7 +27,6 @@
 | AI 分析 | 语音转文字 → 问题识别 → 多维度评分 → 改进建议 |
 | 面试复盘 | 逐题评分卡片、雷达图、参考答案 |
 | 用户笔记 | 面试笔记、问题笔记 |
-| 问题收藏 | 收藏典型问题，便于反复学习 |
 | 面经发布 | 逐题选择、预览并发布面经 |
 | 面经广场 | 公开面经浏览、评论互动 |
 | 管理后台 | 用户管理、系统统计、AI 模型配置 |
@@ -379,7 +378,6 @@ logging:
 | interview | 面试记录表 |
 | interview_question | 面试问题表 |
 | interview_note | 面试笔记表 |
-| interview_favorite | 问题收藏表 |
 | question_standard_cache | 标准答案与评分量表缓存表 |
 
 **面经与评论（5 张表）：**
@@ -410,7 +408,6 @@ user (用户)
   │     │ 1:N
   │     ├── interview_note (一条总笔记及各问题笔记)
   │     │ 1:N
-  │     ├── interview_favorite (问题收藏)
   │     │ 1:N（同场同时最多一篇已发布）
   │     └── interview_experience (独立公开面经)
   │           ├── experience_question_snapshot (题目与答案快照)
@@ -931,9 +928,6 @@ LLM 只保留 DeepSeek，不开放其他文本 provider。ASR provider 固定为
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | /favorites | 收藏问题 |
-| DELETE | /favorites/{id} | 取消收藏 |
-| GET | /favorites | 收藏列表（分页） |
 
 ### 9.5 面经发布与评论模块
 

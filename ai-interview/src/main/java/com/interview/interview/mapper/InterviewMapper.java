@@ -104,8 +104,6 @@ public interface InterviewMapper extends BaseMapper<Interview> {
 
     int physicallyDeleteNotes(@Param("interviewId") Long interviewId);
 
-    int physicallyDeleteFavorites(@Param("interviewId") Long interviewId);
-
     int physicallyDeleteComments(@Param("interviewId") Long interviewId);
 
     int physicallyDeleteShares(@Param("interviewId") Long interviewId);

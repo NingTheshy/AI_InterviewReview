@@ -33,7 +33,6 @@ public class InterviewCleanupService {
     @Transactional
     public void purgeInterview(Interview interview) {
         interviewMapper.physicallyDeleteNotes(interview.getId());
-        interviewMapper.physicallyDeleteFavorites(interview.getId());
         interviewMapper.physicallyDeleteQuestions(interview.getId());
         standardCacheMapper.deletePersonalByInterview(interview.getId());
         interviewMapper.markPurged(interview.getId());

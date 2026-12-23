@@ -29,7 +29,6 @@ INSERT INTO `permission` (`permission_name`, `permission_label`) VALUES
 ('interview:read', '查看本人面试复盘'),
 ('interview:manage', '管理本人面试复盘'),
 ('note:manage', '管理本人笔记'),
-('favorite:manage', '管理本人收藏'),
 ('experience:publish', '发布和管理本人面经'),
 ('experience:interact', '点赞和收藏面经'),
 ('comment:manage_own', '发表和管理本人评论'),
@@ -59,7 +58,7 @@ SELECT r.`id`, p.`id`
 FROM `role` r
 JOIN `permission` p ON p.`permission_name` IN (
     'interview:create', 'interview:read', 'interview:manage', 'note:manage',
-    'favorite:manage', 'experience:publish', 'experience:interact', 'comment:manage_own'
+    'experience:publish', 'experience:interact', 'comment:manage_own'
 )
 WHERE r.`role_name` = 'user';
 

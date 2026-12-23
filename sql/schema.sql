@@ -181,24 +181,7 @@ CREATE TABLE `interview_note` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='面试笔记表';
 
 -- -----------------------------------------------------------
--- 6. 问题收藏表
--- -----------------------------------------------------------
-CREATE TABLE `interview_favorite` (
-    `id` BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '收藏ID',
-    `user_id` BIGINT NOT NULL COMMENT '用户ID',
-    `interview_id` BIGINT NOT NULL COMMENT '面试记录ID',
-    `question_id` BIGINT NOT NULL COMMENT '问题ID',
-    `remark` VARCHAR(500) COMMENT '收藏备注',
-    `deleted` TINYINT DEFAULT 0 COMMENT '逻辑删除: 0-未删除 1-已删除',
-    `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-    `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
-    UNIQUE INDEX `uk_favorite_user_question` (`user_id`, `question_id`),
-    INDEX `idx_user_id` (`user_id`),
-    INDEX `idx_interview_id` (`interview_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='问题收藏表';
-
--- -----------------------------------------------------------
--- 7. 面经发布表
+-- 6. 面经发布表
 -- -----------------------------------------------------------
 CREATE TABLE `interview_experience` (
     `id` BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '面经ID',
@@ -254,7 +237,7 @@ CREATE TABLE `experience_favorite` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='面经收藏';
 
 -- -----------------------------------------------------------
--- 8. 面经评论表
+-- 7. 面经评论表
 -- -----------------------------------------------------------
 CREATE TABLE `interview_comment` (
     `id` BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '评论ID',
@@ -274,7 +257,7 @@ CREATE TABLE `interview_comment` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='面经评论表';
 
 -- -----------------------------------------------------------
--- 9. 标准答案缓存表
+-- 8. 标准答案缓存表
 -- -----------------------------------------------------------
 CREATE TABLE `question_standard_cache` (
     `id` BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '标准答案缓存ID',
@@ -299,7 +282,7 @@ CREATE TABLE `question_standard_cache` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='标准答案与评分量表缓存表';
 
 -- -----------------------------------------------------------
--- 10. AI 模型配置表
+-- 9. AI 模型配置表
 -- -----------------------------------------------------------
 CREATE TABLE `ai_config` (
     `id` BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '配置ID',
@@ -324,7 +307,7 @@ CREATE TABLE `ai_config` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='AI模型配置表';
 
 -- -----------------------------------------------------------
--- 11. 角色表
+-- 10. 角色表
 -- -----------------------------------------------------------
 CREATE TABLE `role` (
     `id` BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '角色ID',
@@ -339,7 +322,7 @@ CREATE TABLE `role` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色表';
 
 -- -----------------------------------------------------------
--- 12. 权限表
+-- 11. 权限表
 -- -----------------------------------------------------------
 CREATE TABLE `permission` (
     `id` BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '权限ID',
@@ -350,7 +333,7 @@ CREATE TABLE `permission` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='权限表';
 
 -- -----------------------------------------------------------
--- 13. 用户角色关联表
+-- 12. 用户角色关联表
 -- -----------------------------------------------------------
 CREATE TABLE `user_role` (
     `user_id` BIGINT NOT NULL COMMENT '用户ID',
@@ -361,7 +344,7 @@ CREATE TABLE `user_role` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户角色关联表';
 
 -- -----------------------------------------------------------
--- 14. 角色权限关联表
+-- 13. 角色权限关联表
 -- -----------------------------------------------------------
 CREATE TABLE `role_permission` (
     `role_id` BIGINT NOT NULL COMMENT '角色ID',
@@ -372,7 +355,7 @@ CREATE TABLE `role_permission` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='角色权限关联表';
 
 -- -----------------------------------------------------------
--- 15. 权限与高风险操作审计日志表
+-- 14. 权限与高风险操作审计日志表
 -- -----------------------------------------------------------
 CREATE TABLE `permission_audit_log` (
     `id` BIGINT PRIMARY KEY AUTO_INCREMENT COMMENT '审计日志ID',

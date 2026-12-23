@@ -19,7 +19,7 @@
 - 用户、角色、权限及高风险操作审计；
 - 用户级不可变简历版本和异步解析任务；
 - 面试、DashScope ASR 转写、问答识别、评分、重评、回收站和任务租约；
-- 面试总笔记、逐问题笔记和问题收藏；
+- 面试总笔记和逐问题笔记；
 - 数字 ID 公开面经、发布治理及评论；
 - 通用/个性化标准答案缓存；
 - ASR 与文本模型动态配置。
@@ -40,7 +40,6 @@
 | 面试 | interview | 面试聚合根、AI 状态机、配置快照和删除恢复 |
 | 面试 | interview_question | 识别出的问答、评分、Rubric 和归档状态 |
 | 用户内容 | interview_note | 面试总笔记和逐问题笔记 |
-| 用户内容 | interview_favorite | 问题收藏 |
 | 面经 | interview_experience | 每场面试唯一的公开面经发布记录 |
 | 面经 | interview_comment | 面经评论 |
 | AI | question_standard_cache | 标准答案和评分量表缓存 |
@@ -53,7 +52,6 @@
      ├─< interview >─ user_resume
      │    ├─< interview_question
      │    ├─< interview_note
-     │    ├─< interview_favorite >─ interview_question
      │    └─0..1 interview_experience ─< interview_comment
      ├─< user_role >─ role ─< role_permission >─ permission
      └─< permission_audit_log
@@ -114,7 +112,7 @@ processing_guard 是生成列。唯一索引 (user_id, processing_guard) 保证�
 | 识别 | question_type、recognition_confidence、low_confidence_reason、included_in_score | 题型、置信度、不计分原因及是否计分 |
 | 评分 | score、四个 dimension_*、improvement_tip | 逐题及维度评分；整场沟通分保存在 interview 表 |
 | 对比 | reference_answer、answer_difference、answer_evidence、critical_errors、rubric_detail | 口述范例、关键差距、原文证据与关键错误 JSON、Rubric JSON |
-| 稳定关联 | question_fingerprint、is_active、archived_at | 重评时匹配原问题；未匹配问题归档以保留笔记和收藏 |
+| 稳定关联 | question_fingerprint、is_active、archived_at | 重评时匹配原问题；未匹配问题归档以保留笔记 |
 
 ### 4.5 interview_note
 
@@ -122,11 +120,7 @@ note_type=INTERVIEW 时 question_id=0，每场面试保存一条 Markdown 总笔
 
 唯一索引 (interview_id, user_id, note_type, question_id) 保证每个笔记作用域只有一条当前记录，但一场面试可以拥有多个问题笔记。
 
-### 4.6 interview_favorite
-
-收藏只面向问题。question_id 必填，唯一索引 (user_id, question_id) 防止同一用户重复收藏同一问题。interview_id 保留来源面试上下文，不设置每用户数量上限。
-
-### 4.7 interview_experience
+### 4.6 interview_experience
 
 | 字段 | 说明 |
 | --- | --- |
@@ -137,13 +131,13 @@ note_type=INTERVIEW 时 question_id=0，每场面试保存一条 Markdown 总笔
 | moderation_status | 管理状态：NORMAL / BLOCKED |
 | published_at、view_count、like_count、favorite_count | 发布时间和互动计数 |
 
-面经仅在 publish_status=PUBLISHED 且 moderation_status=NORMAL 时公开。管理员下架后，用户不能通过删除重发解除 BLOCKED。`experience_question_snapshot` 保存已收录题目与答案的私有快照；公开接口只读取所选题，并按 show_answers 决定是否返回答案。`experience_like` 和 `experience_favorite` 按面经与用户唯一，独立于私人问题收藏。原面试删除或重评不改变已发布快照。
+面经仅在 publish_status=PUBLISHED 且 moderation_status=NORMAL 时公开。管理员下架后，用户不能通过删除重发解除 BLOCKED。`experience_question_snapshot` 保存已收录题目与答案的私有快照；公开接口只读取所选题，并按 show_answers 决定是否返回答案。`experience_like` 和 `experience_favorite` 按面经与用户唯一。原面试删除或重评不改变已发布快照。
 
-### 4.8 interview_comment
+### 4.7 interview_comment
 
 评论通过 `experience_id` 关联面经，`parent_id` 指向直接回复的评论，空值表示顶层评论；`reply_to_user_id` 用于显示回复对象。每条内容最长 500 字，顶层评论和每层直接回复分别分页。删除父评论时在同一事务内将该评论和全部后代回复标记为删除，设置 `deleted_at` 和 `purge_after`，公开接口立即不再返回整棵子树；七天后物理清理。表中保留 `created_at` 和 `updated_at`。管理员下架面经时评论隐藏并保留；作者删除面经时评论、点赞和收藏清空，重发使用新的面经 ID。
 
-### 4.9 question_standard_cache
+### 4.8 question_standard_cache
 
 | 字段组 | 字段 | 说明 |
 | --- | --- | --- |
@@ -154,7 +148,7 @@ note_type=INTERVIEW 时 question_id=0，每场面试保存一条 Markdown 总笔
 
 技术/客观题不写入简历上下文；个人、项目和行为题不得跨用户、面试或简历版本复用。缓存键包含 JD 摘要、岗位、行业、模型及 `rubric-v4` 提示词版本；公司信息不参与标准和难度。题目表新增技术领域、知识点、细分题型、K/C、L、难度理由和规则版本字段。完整规则见《统一题目难度评价规范》。
 
-### 4.10 ai_config
+### 4.9 ai_config
 
 保存 provider、model_name、api_endpoint、config_type、启停及默认状态。api_key 使用 AES-256-GCM 密文保存；数据库没有密钥时才允许读取对应环境变量。
 
@@ -168,7 +162,7 @@ test_status、test_fingerprint、last_tested_at、last_test_message 保存连接
 
 脚本不包含真实 API Key。
 
-### 4.11 RBAC 与审计表
+### 4.10 RBAC 与审计表
 
 - role：角色标识、显示名、系统角色标记和启停状态；
 - permission：唯一权限码及显示名称；
@@ -193,7 +187,7 @@ test_status、test_fingerprint、last_tested_at、last_test_message 保存连接
 
 - 删除面试：设置 deleted_at、purge_after 和逻辑删除标志；已发布面经保留独立快照与公开状态；
 - 7 天内恢复：原样恢复音频、转写、问题、评分和用户内容，不调用 AI；
-- 到期清理：事务内清理面试音频、转写、问题、私人笔记、私人问题收藏和配置快照；独立面经及其评论、点赞、收藏继续保留；
+- 到期清理：事务内清理面试音频、转写、问题、私人笔记和配置快照；独立面经及其评论、点赞、收藏继续保留；
 - 删除简历：仅从简历库隐藏；历史面试继续读取快照；隐藏简历在不存在面试引用后才允许物理清理。
 
 ## 6. 索引与查询约束

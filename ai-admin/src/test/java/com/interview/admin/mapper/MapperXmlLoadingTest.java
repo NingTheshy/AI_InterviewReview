@@ -67,7 +67,7 @@ class MapperXmlLoadingTest {
                 count++;
             }
         }
-        assertEquals(64, count);
+        assertEquals(63, count);
     }
 
     @Test
