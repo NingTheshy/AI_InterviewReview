@@ -1,5 +1,6 @@
-package com.interview.auth.service;
+package com.interview.auth.service.impl;
 
+import com.interview.auth.service.AvatarStorageService;
 import com.interview.common.exception.BusinessException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,10 +20,10 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class AvatarStorageServiceTest {
+class AvatarStorageServiceImplTest {
 
     @TempDir Path uploadDir;
-    private final AvatarStorageService service = new AvatarStorageService();
+    private final AvatarStorageService service = new AvatarStorageServiceImpl();
 
     @BeforeEach
     void configureDirectory() {
