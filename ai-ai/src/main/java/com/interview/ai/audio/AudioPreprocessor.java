@@ -88,6 +88,7 @@ public class AudioPreprocessor {
      * @return 转码后音频时长，单位为秒
      */
     public double preprocessToMonoWav(Path inputFile, Path outputFile) {
+        // 1. 解析本机 FFmpeg 可执行路径，缺少运行依赖时提前给出可定位的业务错误。
         String ffmpegPath = ffmpegResolver.resolve();
         if (ffmpegPath == null) {
             throw new BusinessException(ErrorCode.AI_MODEL_CALL_FAILED.getCode(),
@@ -96,6 +97,7 @@ public class AudioPreprocessor {
 
         try {
             Files.createDirectories(outputFile.toAbsolutePath().getParent());
+            // 2. 通过文件路径转码为 16kHz、16bit、单声道 WAV，不将整段长音频载入堆内存。
             ProcessBuilder processBuilder = new ProcessBuilder(
                     ffmpegPath,
                     "-i", inputFile.toAbsolutePath().toString(),
@@ -108,6 +110,7 @@ public class AudioPreprocessor {
             );
             processBuilder.redirectErrorStream(true);
             Process process = processBuilder.start();
+            // 3. 先消费合并后的进程输出，再等待退出，避免输出缓冲区写满使转码阻塞。
             String output = new String(process.getInputStream().readAllBytes());
             int exitCode = process.waitFor();
             if (exitCode != 0) {
@@ -115,6 +118,7 @@ public class AudioPreprocessor {
                         "FFmpeg 单声道转换失败: " + output);
             }
 
+            // 4. 以实际输出 WAV 的帧数计算时长，确保后续模型限制校验对应提交文件。
             try (AudioInputStream stream = AudioSystem.getAudioInputStream(outputFile.toFile())) {
                 AudioFormat format = stream.getFormat();
                 if (format.getFrameRate() <= 0 || stream.getFrameLength() <= 0) {
@@ -141,6 +145,7 @@ public class AudioPreprocessor {
      * FFmpeg 在探测模式下将媒体信息输出到标准错误，因此这里合并输出并解析 Duration 字段。
      */
     public double probeDuration(Path inputFile) {
+        // 1. 使用探测命令读取真实媒体信息，不执行转码，也不依赖前端提供的时长。
         String ffmpegPath = ffmpegResolver.resolve();
         if (ffmpegPath == null) {
             throw new BusinessException(ErrorCode.BAD_REQUEST.getCode(), "未找到FFmpeg，无法校验音频时长");
@@ -152,6 +157,7 @@ public class AudioPreprocessor {
                     .start();
             String output = new String(process.getInputStream().readAllBytes());
             process.waitFor();
+            // 2. 比较实际容器格式与扩展名，拒绝把其他内容仅改名为 MP3 或 WAV 的文件。
             Matcher formatMatcher = INPUT_FORMAT_PATTERN.matcher(output);
             if (!formatMatcher.find()) {
                 throw new BusinessException(ErrorCode.AUDIO_FORMAT_NOT_SUPPORTED.getCode(), "无法识别真实音频格式");
@@ -164,6 +170,7 @@ public class AudioPreprocessor {
                 throw new BusinessException(ErrorCode.AUDIO_FORMAT_NOT_SUPPORTED.getCode(),
                         "音频真实格式与扩展名不一致，仅支持MP3或WAV");
             }
+            // 3. 探测模式可能因没有输出目标而非零退出；这里以可解析的媒体信息判断结果。
             Matcher matcher = DURATION_PATTERN.matcher(output);
             if (!matcher.find()) {
                 throw new BusinessException(ErrorCode.BAD_REQUEST.getCode(), "无法读取音频时长，请检查文件是否损坏");

@@ -61,6 +61,7 @@ public class NoteServiceImpl implements NoteService {
      */
     @Override
     public void saveInterviewNote(Long interviewId, Long userId, String content) {
+        // 1. 先校验面试所有权；整场笔记用固定 questionId=0 与逐题笔记区分。
         resourceAccessService.requireOwnedInterview(interviewId, userId);
         LambdaQueryWrapper<InterviewNote> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(InterviewNote::getInterviewId, interviewId);
@@ -68,6 +69,7 @@ public class NoteServiceImpl implements NoteService {
         wrapper.eq(InterviewNote::getNoteType, NoteType.INTERVIEW.getCode());
         wrapper.eq(InterviewNote::getQuestionId, INTERVIEW_NOTE_QUESTION_SCOPE);
 
+        // 2. 按面试、用户、类型和问题作用域查找，已有总笔记更新正文，否则创建新记录。
         InterviewNote note = noteMapper.selectOne(wrapper);
 
         if (note == null) {
@@ -113,6 +115,7 @@ public class NoteServiceImpl implements NoteService {
      */
     @Override
     public void saveQuestionNote(Long interviewId, Long questionId, Long userId, String content) {
+        // 1. 同时校验面试归属和问题所属面试，防止跨用户或跨面试挂接私人笔记。
         resourceAccessService.requireOwnedQuestion(interviewId, questionId, userId);
         LambdaQueryWrapper<InterviewNote> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(InterviewNote::getInterviewId, interviewId);
@@ -120,6 +123,7 @@ public class NoteServiceImpl implements NoteService {
         wrapper.eq(InterviewNote::getUserId, userId);
         wrapper.eq(InterviewNote::getNoteType, NoteType.QUESTION.getCode());
 
+        // 2. 每题独立保存一条笔记，查询包含 questionId，避免同场不同题目互相覆盖。
         InterviewNote note = noteMapper.selectOne(wrapper);
 
         if (note == null) {

@@ -182,6 +182,7 @@ public class AuthServiceImpl implements AuthService {
         user.setLoginCount(0);
         user.setLastLoginAt(LocalDateTime.now());
         userMapper.insert(user);
+        // 5. 在注册事务内关联普通用户角色，角色初始化失败时一并回滚账号创建。
         rbacService.assignDefaultRole(user.getId());
 
         log.info("用户注册成功: {}", username);
@@ -360,14 +361,17 @@ public class AuthServiceImpl implements AuthService {
     @Override
     @Transactional
     public void uploadAvatar(Long userId, MultipartFile file) {
+        // 1. 锁定用户记录，串行处理同一账号的头像替换，避免旧文件清理相互干扰。
         User user = userMapper.selectByIdForUpdate(userId);
         if (user == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND.getCode(), ErrorCode.NOT_FOUND.getMessage());
         }
         // 文件系统不能随数据库事务回滚，因此通过事务回调补偿新旧头像文件。
+        // 2. 先校验并保存新图片，成功后再准备替换数据库中的相对地址。
         String previous = user.getAvatar();
         String next = avatarStorageService.store(file);
         boolean synchronizedTransaction = TransactionSynchronizationManager.isSynchronizationActive();
+        // 3. 按事务结果清理文件：提交删除旧头像，回滚删除新头像，防止数据库引用失效文件。
         if (synchronizedTransaction) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
@@ -378,6 +382,7 @@ public class AuthServiceImpl implements AuthService {
             });
         }
         try {
+            // 4. 更新用户头像地址；更新失败时清理本次新文件并保留旧头像。
             user.setAvatar(next);
             if (userMapper.updateById(user) != 1) {
                 throw new BusinessException(ErrorCode.NOT_FOUND.getCode(), "用户不存在或头像更新失败");
@@ -445,10 +450,12 @@ public class AuthServiceImpl implements AuthService {
             return;
         }
         try {
+            // 1. 提取本次登录的唯一令牌编号，并计算它还剩多少有效时间。
             String jti = jwtUtil.extractJti(token);
             long expiration = jwtUtil.getExpiration(token);
             long remainingTime = expiration - System.currentTimeMillis();
 
+            // 2. 黑名单只保存到令牌自然过期，既能立即注销，也避免永久累积无效记录。
             if (remainingTime > 0) {
                 String blacklistKey = TOKEN_BLACKLIST_PREFIX + jti;
                 redisUtil.set(blacklistKey, "1", remainingTime, TimeUnit.MILLISECONDS);

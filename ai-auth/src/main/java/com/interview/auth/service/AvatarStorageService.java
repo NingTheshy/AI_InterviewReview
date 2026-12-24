@@ -43,6 +43,7 @@ public class AvatarStorageService {
 
     /** 校验真实格式和解码尺寸，输出不含原始元数据的 256×256 PNG。 */
     public String store(MultipartFile file) {
+        // 1. 校验声明格式、实际图片内容及像素上限，再允许进入解码裁剪流程。
         validate(file);
         Path directory = avatarDirectory();
         Path temporary = null;
@@ -51,12 +52,14 @@ public class AvatarStorageService {
             if (Files.isSymbolicLink(directory)) {
                 throw new IOException("头像目录不可为符号链接");
             }
+            // 2. 使用随机 PNG 名称和临时文件，避免原始文件名参与公开路径及覆盖已有头像。
             String filename = UUID.randomUUID().toString().replace("-", "") + ".png";
             Path destination = directory.resolve(filename);
             temporary = Files.createTempFile(directory, "avatar-", ".tmp");
             byte[] normalized;
             try (InputStream input = file.getInputStream(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
                 try {
+                    // 3. 先按照片方向纠正，再居中裁成统一尺寸，重新编码后不保留原图元数据。
                     Thumbnails.of(input).size(256, 256).crop(Positions.CENTER)
                             .useExifOrientation(true).outputFormat("png").toOutputStream(output);
                 } catch (IOException | IllegalArgumentException ex) {
@@ -64,6 +67,7 @@ public class AvatarStorageService {
                 }
                 normalized = output.toByteArray();
             }
+            // 4. 完整写入临时文件后再移动到最终位置，避免公开读取到尚未写完的图片。
             Files.write(temporary, normalized);
             try {
                 Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE);
@@ -123,6 +127,7 @@ public class AvatarStorageService {
                 String format = reader.getFormatName().toLowerCase(Locale.ROOT);
                 if (!IMAGE_TYPES.contains(format) || (jpeg && !"jpeg".equals(format))
                         || (png && !"png".equals(format))) throw invalidImage();
+                // 解码像素前读取尺寸限制，防止压缩体积很小但像素巨大的图片耗尽内存。
                 int width = reader.getWidth(0);
                 int height = reader.getHeight(0);
                 if (width < 1 || height < 1 || width > MAX_SIDE || height > MAX_SIDE

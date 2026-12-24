@@ -44,9 +44,11 @@ public class FfmpegResolver {
      * @throws IllegalStateException 如果找不到可用的 FFmpeg
      */
     public String resolve() {
+        // 1. 命中缓存时直接返回，避免每场转写都重新启动外部进程探测 FFmpeg。
         if (resolved && resolvedPath != null) {
             return resolvedPath;
         }
+        // 2. 首次探测串行执行并缓存结果，防止并发上传时重复搜索系统路径。
         synchronized (this) {
             if (resolved) {
                 return resolvedPath;

@@ -81,15 +81,18 @@ public class RubricScoringService {
         if (transcript == null || transcript.isBlank()) {
             throw failure("面试转录为空，无法评分");
         }
+        // 1. 从带原始时间戳和说话人信息的转写中识别问答，先确定本场实际出现的问题。
         Long configId = null;
         ArrayNode questions = identifyQuestions(client, transcript, configId);
         ArrayNode scoredQuestions = mapper.createArrayNode();
 
+        // 2. 分批处理问题，限制每次模型请求的上下文规模，避免长面试一次性超出输入限制。
         for (int start = 0; start < questions.size(); start += QUESTION_BATCH_SIZE) {
             ArrayNode batch = mapper.createArrayNode();
             for (int i = start; i < Math.min(start + QUESTION_BATCH_SIZE, questions.size()); i++) {
                 batch.add(questions.get(i));
             }
+            // 3. 证据不足的题目保留用于展示，但不生成分数，也不参与后续整场均分。
             ArrayNode scoringBatch = mapper.createArrayNode();
             for (JsonNode question : batch) {
                 if ("HIGH".equals(question.path("confidence").asText())) {
@@ -99,6 +102,7 @@ public class RubricScoringService {
                 }
             }
             if (scoringBatch.isEmpty()) continue;
+            // 4. 为可靠问题复用或生成参考答案和评分要点，再比对候选人的实际回答。
             ArrayNode standards = resolveStandards(client, scoringBatch, jdText, resumeText,
                     positionTitle, industry, configId, savedRubrics);
             ArrayNode answered = mapper.createArrayNode();
@@ -107,6 +111,7 @@ public class RubricScoringService {
             }
             ArrayNode assessments = answered.isEmpty() ? mapper.createArrayNode()
                     : compareAnswers(client, answered, standardsFor(standards, answered), configId);
+            // 5. 以题号关联标准和评价，避免模型改变数组顺序后将分数记到另一道题。
             Map<Integer, JsonNode> standardByIndex = byQuestionIndex(standards);
             Map<Integer, JsonNode> assessmentByIndex = byQuestionIndex(assessments);
             for (JsonNode question : scoringBatch) {
@@ -118,6 +123,7 @@ public class RubricScoringService {
             }
         }
 
+        // 6. 只汇总可计分题目；明确未作答仍计低分，与转写证据不足导致的不计分区分。
         ArrayNode includedQuestions = mapper.createArrayNode();
         for (JsonNode question : scoredQuestions) {
             if (question.path("includedInScore").asBoolean(false)) includedQuestions.add(question);
@@ -125,6 +131,7 @@ public class RubricScoringService {
         JsonNode summary = includedQuestions.isEmpty() ? emptySummary()
                 : hasCandidateAnswer(includedQuestions)
                 ? summarize(client, includedQuestions, scoredQuestions, configId) : unansweredSummary();
+        // 7. 输出后端计算的维度均分及模型总结，整体总分留给结果解析器统一汇总。
         ObjectNode result = mapper.createObjectNode();
         result.put("scorableQuestionCount", includedQuestions.size());
         result.put("dimensionContent", average(includedQuestions, "dimensionContent"));
@@ -149,6 +156,7 @@ public class RubricScoringService {
     private ArrayNode resolveStandards(LlmClient client, ArrayNode questions, String jdText,
                                        String resumeText, String positionTitle, String industry, Long configId,
                                        List<ScoringService.SavedRubric> savedRubrics) {
+        // 1. 将缓存未命中的问题分为通用题和个人经历题，分别控制参考答案可使用的材料。
         ArrayNode missingGeneric = mapper.createArrayNode();
         ArrayNode missingPersonal = mapper.createArrayNode();
         Map<Integer, JsonNode> standardsByIndex = new HashMap<>();
@@ -161,16 +169,19 @@ public class RubricScoringService {
                 standardsByIndex.put(question.path("questionIndex").asInt(), reused);
             }
         }
+        // 2. 技术与客观题不传简历，防止通用答案混入个人经历并进入可复用缓存。
         if (!missingGeneric.isEmpty()) {
             ArrayNode generated = generateStandards(client, missingGeneric, jdText, null,
                     positionTitle, industry, configId, false);
             standardsByIndex.putAll(byQuestionIndex(generated));
         }
+        // 3. 个人、项目和行为题使用本场绑定的简历，为候选人生成有事实依据的参考范例。
         if (!missingPersonal.isEmpty()) {
             ArrayNode generated = generateStandards(client, missingPersonal, jdText, resumeText,
                     positionTitle, industry, configId, true);
             standardsByIndex.putAll(byQuestionIndex(generated));
         }
+        // 4. 按输入题号重排生成和缓存结果，保持后续比对的一一对应关系。
         ArrayNode ordered = mapper.createArrayNode();
         for (JsonNode question : questions) {
             ordered.add(standardsByIndex.get(question.path("questionIndex").asInt()));
@@ -278,6 +289,7 @@ public class RubricScoringService {
      * 会拒绝不属于当前分块的元数据，防止模型猜测角色或时间。</p>
      */
     private ArrayNode identifyQuestions(LlmClient client, String transcript, Long configId) {
+        // 1. 沿完整句子边界分块，保留每句 ASR 元数据供输出校验和音频定位使用。
         List<String> sentenceLines = transcript.lines().filter(line -> !line.isBlank()).toList();
         List<String> chunks = sentenceChunks(sentenceLines);
         List<JsonNode> unique = new ArrayList<>();
@@ -300,8 +312,10 @@ public class RubricScoringService {
                     """;
             JsonNode extracted = invokeValidated(client, prompt, system, configId,
                     node -> validateExtraction(node, chunk));
+            // 2. 重叠窗口可能重复识别同一问题，按文本及时间范围合并并补齐跨块回答。
             extracted.forEach(question -> { if (!mergeDuplicate(unique, question)) unique.add(question.deepCopy()); });
         }
+        // 3. 去重后统一编号，避免各分块独立输出的题号冲突。
         ArrayNode questions = mapper.createArrayNode();
         for (JsonNode question : unique) {
             ObjectNode item = mapper.createObjectNode();
@@ -337,6 +351,7 @@ public class RubricScoringService {
             }
             chunks.add(chunk.toString());
             if (end >= lines.size()) break;
+            // 回带最多四句承接跨块问答，同时至少向前推进一行，防止超长单句造成循环。
             start = Math.max(start + 1, end - 4);
         }
         return chunks;
@@ -353,6 +368,7 @@ public class RubricScoringService {
             if (!normalized.equals(normalizedQuestion(old.path("questionText").asText()))
                     || !overlaps(start, end, old.path("questionStartTimeMs").asLong(-1),
                     old.path("answerEndTimeMs").asLong(-1))) continue;
+            // 优先保留更完整的回答，再补充非重复文本，避免重叠窗口导致回答被截断或重复展示。
             ObjectNode merged = (ObjectNode) old;
             String previousAnswer = merged.path("answerText").asText();
             String nextAnswer = candidate.path("answerText").asText();
@@ -513,6 +529,7 @@ public class RubricScoringService {
     private ObjectNode scoreQuestion(JsonNode question, JsonNode standard, JsonNode assessment,
                                      String positionTitle, String industry,
                                      String resumeText, String jdText) {
+        // 1. 按评分要点 ID 关联比对结果，不能依赖模型返回条目的排列顺序。
         Map<String, JsonNode> assessedItems = new HashMap<>();
         assessment.path("items").forEach(item -> assessedItems.put(item.path("id").asText(), item));
         double totalWeight = 0;
@@ -522,6 +539,7 @@ public class RubricScoringService {
         ArrayNode detailItems = mapper.createArrayNode();
         List<String> answerEvidence = new ArrayList<>();
         List<String> criticalErrors = new ArrayList<>();
+        // 2. 将覆盖状态转换为固定得分系数，同时累积各维度权重及可追溯的回答证据。
         for (JsonNode rubric : standard.path("items")) {
             String id = rubric.path("id").asText();
             String dimension = rubric.path("dimension").asText();
@@ -560,6 +578,7 @@ public class RubricScoringService {
             detailItems.add(detail);
         }
         if (totalWeight == 0) throw failure("整题量表均被标为不适用");
+        // 3. 后端确定性汇总单题分数；存在关键事实错误时应用 69 分上限。
         int rawScore = (int) Math.round(earned / totalWeight * 100);
         int score = criticalErrors.isEmpty() ? rawScore : Math.min(rawScore, CRITICAL_ERROR_SCORE_CAP);
         ObjectNode dimensionScores = mapper.createObjectNode();
@@ -579,6 +598,7 @@ public class RubricScoringService {
         detail.put("difficultyLevel", QuestionDifficultyPolicy.level(standard.path("knowledgeDepth").asInt(),
                 standard.path("problemComplexity").asInt()));
         detail.put("difficultyReason", standard.path("difficultyReason").asText());
+        // 4. 将岗位、JD 和个人题简历摘要写入量表上下文，供后续缓存复用时核对。
         ObjectNode context = detail.putObject("context");
         context.put("positionTitle", safe(positionTitle));
         context.put("industry", safe(industry));
@@ -618,6 +638,7 @@ public class RubricScoringService {
             result.put("answerSpeakerId", question.path("answerSpeakerId").asText());
             result.put("answerSpeaker", "CANDIDATE");
         }
+        // 5. 毫秒转为播放定位所需的秒数；起点向下、终点向上取整，覆盖完整问答范围。
         if (question.path("questionStartTimeMs").isIntegralNumber()) {
             result.put("startTime", Math.toIntExact(question.path("questionStartTimeMs").asLong() / 1000));
         }
@@ -721,6 +742,7 @@ public class RubricScoringService {
     /** 通过结构化输出调用模型，并在返回前执行阶段特定校验。 */
     private JsonNode invokeValidated(LlmClient client, String prompt, String system, Long configId,
                                      Consumer<JsonNode> validator) {
+        // JSON 可解析不代表业务合法；字段、题号或证据校验失败后只允许有限次数完整重输出。
         String error = "模型结构化输出不完整";
         for (int attempt = 0; attempt < 2; attempt++) {
             JsonNode response = outputInvoker.invoke(client,
@@ -756,6 +778,7 @@ public class RubricScoringService {
             question.path("followUpTexts").forEach(value -> require(value.isTextual() && !value.asText().isBlank(), "追问必须是原文文本"));
             require(question.path("confidenceReason").isTextual(), "置信度原因必须是文本");
             if ("LOW".equals(question.path("confidence").asText())) requiredText(question, "confidenceReason");
+            // 校验原文片段、说话人和时间均来自当前 ASR 分块，拒绝模型补造定位或回答。
             if (!metadata.speakerIds().isEmpty()) {
                 require(grounded(question.path("questionText").asText(), sourceSentences), "问题原文不在当前转写片段中");
                 require(grounded(question.path("answerText").asText(), sourceSentences), "回答原文不在当前转写片段中");
@@ -855,6 +878,7 @@ public class RubricScoringService {
                 require(weight.isIntegralNumber() && weight.asInt() > 0, "要点权重必须是正整数");
                 total += weight.asInt();
             }
+            // 权重和维度覆盖由服务端强制约束，避免模型输出尺度不同导致分数不可比较。
             require(total == 100, "要点权重合计必须为 100");
             require(dimensions.containsAll(DIMENSIONS), "量表必须覆盖四个评分维度");
         }
@@ -886,6 +910,7 @@ public class RubricScoringService {
                 JsonNode evidenceNode = item.path("evidence");
                 require(evidenceNode.isTextual(), "证据必须是文本");
                 String evidence = evidenceNode.asText();
+                // 除缺失或不适用外，每项评价都要引用候选人原话，保证得分与错误判断可追溯。
                 if (!"MISSING".equals(status) && !"NOT_APPLICABLE".equals(status)) {
                     require(!evidence.isBlank() && answer.contains(evidence), "证据必须逐字出现在候选人回答中");
                 }

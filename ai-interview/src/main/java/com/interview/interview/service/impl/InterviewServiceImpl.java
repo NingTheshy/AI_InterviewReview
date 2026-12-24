@@ -118,6 +118,7 @@ public class InterviewServiceImpl implements InterviewService {
                        String jdText, String title, String companyName,
                        String positionTitle, String industry, String interviewType,
                        String interviewRound, LocalDateTime interviewAt) {
+        // 1. 校验音频声明、岗位、JD 和面试类型，先拒绝缺少必要材料的创建请求。
         FileUtil.validateAudioFile(audioFile);
         if (jdText == null || jdText.isBlank()) {
             throw badRequest("岗位JD不能为空");
@@ -135,6 +136,7 @@ public class InterviewServiceImpl implements InterviewService {
         interviewRound = trimToNull(interviewRound);
         if (interviewRound != null && interviewRound.length() > 50) throw badRequest("面试轮次不能超过50字");
 
+        // 2. 确认简历归属及解析结果，避免任务启动后才发现缺少个性化评分材料。
         UserResume resume = resumeService.requireReady(resumeId, userId);
 
         Interview active = interviewMapper.selectActiveForUpdate(userId);
@@ -142,6 +144,7 @@ public class InterviewServiceImpl implements InterviewService {
             throw new BusinessException(ErrorCode.INTERVIEW_PROCESSING.getCode(),
                     "当前已有面试正在处理中，请完成或等待失败后再开始新的面试");
         }
+        // 3. 冻结本次调用配置，管理员随后修改默认模型不会改变已创建任务的执行上下文。
         String asrSnapshot = aiClientFactory.snapshotDefault(ConfigType.ASR);
         String llmSnapshot = aiClientFactory.snapshotDefault(ConfigType.LLM);
 
@@ -156,6 +159,7 @@ public class InterviewServiceImpl implements InterviewService {
 
         int audioDuration;
         try {
+            // 4. 以实际媒体探测结果判定时长，不能仅依赖扩展名或浏览器提交的音频信息。
             double duration = audioPreprocessor.probeDuration(savedAudio);
             if (duration > 7200D) {
                 throw new BusinessException(ErrorCode.AUDIO_DURATION_EXCEEDED.getCode(),
@@ -163,6 +167,7 @@ public class InterviewServiceImpl implements InterviewService {
             }
             audioDuration = (int) Math.ceil(duration);
         } catch (RuntimeException e) {
+            // 文件系统不参与数据库事务；校验失败必须主动清理已落盘的音频。
             try {
                 Files.deleteIfExists(savedAudio);
             } catch (IOException cleanupError) {
@@ -171,6 +176,7 @@ public class InterviewServiceImpl implements InterviewService {
             throw e;
         }
 
+        // 5. 保存面试信息、简历正文快照和本轮任务状态，后续原简历移除不影响历史复盘。
         Interview interview = new Interview();
         interview.setUserId(userId);
         interview.setTitle(defaultTitle(title, companyName, positionTitle));
@@ -190,6 +196,7 @@ public class InterviewServiceImpl implements InterviewService {
         interview.setResumeText(resume.getParsedText());
         interview.setStatus(InterviewStatus.PROCESSING.getCode());
         interview.setProcessingStep(0);
+        // 令牌标识本轮执行，租约限定占用时间；后续取消或接管会使旧线程失去写入资格。
         interview.setProcessingToken(UUID.randomUUID().toString());
         interview.setHeartbeatAt(LocalDateTime.now());
         interview.setLeaseExpiresAt(LocalDateTime.now().plusMinutes(5));
@@ -207,6 +214,7 @@ public class InterviewServiceImpl implements InterviewService {
             throw e;
         }
 
+        // 6. 先提交面试记录再投递任务，防止异步线程查询不到尚未提交的数据。
         submitAfterCommit(interview.getId(), interview.getProcessingToken());
 
         log.info("面试记录创建成功: id={}, title={}", interview.getId(), title);
@@ -221,6 +229,7 @@ public class InterviewServiceImpl implements InterviewService {
             } catch (RuntimeException e) {
                 log.error("提交面试异步任务失败: interviewId={}", interviewId, e);
                 Interview failed = interviewMapper.selectById(interviewId);
+                // 只回写本轮提交失败，避免把已经重试或接管的新任务误标为失败。
                 if (failed != null && token.equals(failed.getProcessingToken())) {
                     failed.setStatus(InterviewStatus.FAILED.getCode());
                     failed.setLastErrorCode("TASK_REJECTED");
@@ -269,6 +278,7 @@ public class InterviewServiceImpl implements InterviewService {
         Page<Interview> pageParam = new Page<>(page, size);
         LambdaQueryWrapper<Interview> wrapper = new LambdaQueryWrapper<>();
 
+        // 将归属条件放在所有筛选条件之外，关键词的 OR 查询不能扩大到其他用户的数据。
         wrapper.eq(Interview::getUserId, userId);
 
         if (companyName != null && !companyName.isEmpty()) {
@@ -354,6 +364,7 @@ public class InterviewServiceImpl implements InterviewService {
         questionWrapper.eq(InterviewQuestion::getInterviewId, id);
         questionWrapper.orderByAsc(InterviewQuestion::getQuestionIndex);
         List<InterviewQuestion> questions = questionMapper.selectList(questionWrapper);
+        // 归档问题仍承载原笔记；只从当前评分列表移出，不在读取详情时删除。
         List<InterviewQuestion> activeQuestions = questions.stream()
                 .filter(q -> q.getIsActive() == null || q.getIsActive() == 1).toList();
         List<InterviewQuestion> archivedQuestions = questions.stream()
@@ -380,6 +391,7 @@ public class InterviewServiceImpl implements InterviewService {
                     ErrorCode.INTERVIEW_ACCESS_DENIED.getMessage());
         }
 
+        // 回收站只修改删除状态及保留期限，原音频和评分留待恢复或到期清理。
         if (interviewMapper.moveToRecycleBin(id, userId) == 0) {
             throw new BusinessException(ErrorCode.INTERVIEW_NOT_FOUND.getCode(),
                     ErrorCode.INTERVIEW_NOT_FOUND.getMessage());
@@ -484,6 +496,7 @@ public class InterviewServiceImpl implements InterviewService {
         String previousStatus = InterviewStatus.fromCode(interview.getStatus()).getDescription();
 
         String token = UUID.randomUUID().toString();
+        // 由数据库条件更新争抢执行权，不能依赖前面的读取结果判断是否能启动。
         if (interviewMapper.claimTask(id, token, LocalDateTime.now().plusMinutes(5)) == 0) {
             throw new BusinessException(ErrorCode.INTERVIEW_PROCESSING.getCode(),
                     ErrorCode.INTERVIEW_PROCESSING.getMessage());
@@ -526,6 +539,7 @@ public class InterviewServiceImpl implements InterviewService {
             throw badRequest("只有处理中的面试可以取消");
         }
         interview.setStatus(InterviewStatus.CANCELLED.getCode());
+        // 清空令牌使仍在等待模型响应的旧线程在后续所有权检查时停止。
         interview.setProcessingToken(null);
         interview.setLeaseExpiresAt(null);
         interview.setHeartbeatAt(LocalDateTime.now());
@@ -569,6 +583,7 @@ public class InterviewServiceImpl implements InterviewService {
     @Override
     @Transactional
     public boolean updateInformation(Long id, Long userId, InterviewInformationRequest request) {
+        // 1. 编辑与评分提交使用同一条面试记录的行锁，避免保存期间上下文被并发替换。
         Interview interview = interviewMapper.selectForUpdate(id);
         if (interview == null) throw new BusinessException(ErrorCode.INTERVIEW_NOT_FOUND.getCode(),
                 ErrorCode.INTERVIEW_NOT_FOUND.getMessage());
@@ -577,6 +592,7 @@ public class InterviewServiceImpl implements InterviewService {
         if (Integer.valueOf(InterviewStatus.PROCESSING.getCode()).equals(interview.getStatus())) {
             throw badRequest("面试正在处理中，请完成或取消后再编辑");
         }
+        // 2. 规范化必填字段并校验类型，禁止处理中任务同时变更分析材料。
         String position = trimToNull(request.getPositionTitle());
         String jd = trimToNull(request.getJdText());
         if (position == null || jd == null || request.getInterviewType() == null
@@ -585,6 +601,7 @@ public class InterviewServiceImpl implements InterviewService {
         }
         String industry = trimToNull(request.getIndustry());
         // 整场面试类型用于分类展示，不传入评分模型；实际题型由问答识别生成。
+        // 3. 仅岗位或 JD 改变才触发重评，其余信息修改只保存，不产生额外模型调用。
         boolean contextChanged = !java.util.Objects.equals(position, interview.getPositionTitle())
                 || !java.util.Objects.equals(jd, interview.getJdText());
         interview.setTitle(defaultTitle(request.getTitle(), trimToNull(request.getCompanyName()), position));
@@ -596,13 +613,14 @@ public class InterviewServiceImpl implements InterviewService {
         interview.setInterviewAt(request.getInterviewAt());
         interview.setInterviewType(request.getInterviewType());
         interview.setJdText(jd);
-        // 显式 SET 允许用户清空选填字段，避免 updateById 的忽略 null 策略保留旧值。
+        // 4. 显式 SET 允许用户清空选填字段，避免 updateById 的忽略 null 策略保留旧值。
         interviewMapper.update(null, new LambdaUpdateWrapper<Interview>().eq(Interview::getId, id)
                 .set(Interview::getTitle, interview.getTitle()).set(Interview::getCompanyName, interview.getCompanyName())
                 .set(Interview::getPositionTitle, position).set(Interview::getIndustry, industry)
                 .set(Interview::getInterviewRound, interview.getInterviewRound())
                 .set(Interview::getInterviewAt, interview.getInterviewAt())
                 .set(Interview::getInterviewType, interview.getInterviewType()).set(Interview::getJdText, jd));
+        // 5. 已有完整转写才提交重评，否则仅保存信息，后续由任务重试补齐转写。
         boolean reanalyze = contextChanged && interview.getTranscriptSegments() != null
                 && !interview.getTranscriptSegments().isBlank();
         if (reanalyze) startReanalysis(interview);
@@ -669,6 +687,7 @@ public class InterviewServiceImpl implements InterviewService {
                 throw new BusinessException(ErrorCode.INVALID_SPEAKER_MAPPING.getCode(),
                         "必须指定一名候选人和至少一名面试官");
             }
+            // 映射必须引用本场实际存在的说话人，防止无效编号污染后续问答识别。
             Set<String> actualSpeakers = new HashSet<>();
             for (JsonNode segment : segments) {
                 if (segment.path("speakerId").isTextual()) actualSpeakers.add(segment.path("speakerId").asText());
@@ -677,6 +696,7 @@ public class InterviewServiceImpl implements InterviewService {
                 throw new BusinessException(ErrorCode.INVALID_SPEAKER_MAPPING.getCode(), "映射包含转写中不存在的speakerId");
             }
 
+            // 只替换角色标签并重建展示文本，保留每句原文、speakerId 和时间戳。
             StringBuilder readable = new StringBuilder();
             for (JsonNode segment : segments) {
                 if (!(segment instanceof ObjectNode object)) continue;
@@ -720,6 +740,7 @@ public class InterviewServiceImpl implements InterviewService {
                 interviewAsyncService.reanalyzeInterview(interviewId, token);
             } catch (RuntimeException e) {
                 Interview current = interviewMapper.selectById(interviewId);
+                // 队列拒绝时保留已有评分；同时核对令牌，避免覆盖后续新一轮任务状态。
                 if (current != null && token.equals(current.getProcessingToken())) {
                     current.setStatus(current.getOverallScore() == null
                             ? InterviewStatus.FAILED.getCode() : InterviewStatus.COMPLETED.getCode());
@@ -885,6 +906,7 @@ public class InterviewServiceImpl implements InterviewService {
     private JsonNode summarizeQuestions(List<InterviewQuestion> questions, boolean byDifficulty) {
         Map<String, int[]> totals = new java.util.TreeMap<>();
         for (InterviewQuestion question : questions) {
+            // 证据不足的问题可展示但不进入能力统计，避免将未能评价误解为低分。
             if (!Integer.valueOf(1).equals(question.getIncludedInScore()) || question.getScore() == null) continue;
             String key = byDifficulty ? question.getDifficultyLevel() : question.getDomain();
             if (key == null || key.isBlank()) continue;
@@ -926,6 +948,7 @@ public class InterviewServiceImpl implements InterviewService {
         interview.setLeaseExpiresAt(LocalDateTime.now().plusMinutes(5));
         interview.setReanalysisStatus("PROCESSING");
         interview.setReanalysisError(null);
+        // 重评使用发起时的最新默认 LLM；原 ASR 转写和旧评分继续保留到重评成功。
         interview.setLlmConfigSnapshot(aiClientFactory.snapshotDefault(ConfigType.LLM));
         interviewMapper.updateById(interview);
         submitReanalysisAfterCommit(interview.getId(), token);

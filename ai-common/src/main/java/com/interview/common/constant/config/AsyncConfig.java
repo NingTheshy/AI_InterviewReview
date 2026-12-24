@@ -37,11 +37,13 @@ public class AsyncConfig {
      */
     @Bean("asyncExecutor")
     public Executor asyncExecutor() {
+        // 1. 为 AI 及简历后台任务设置有界线程数和队列，控制并发及排队内存占用。
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
         executor.setCorePoolSize(corePoolSize);
         executor.setMaxPoolSize(maxPoolSize);
         executor.setQueueCapacity(queueCapacity);
         executor.setThreadNamePrefix(threadNamePrefix);
+        // 2. 队列满时明确拒绝，由提交方回写失败；不能让上传请求线程代为执行耗时任务。
         executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
         executor.initialize();
         return executor;

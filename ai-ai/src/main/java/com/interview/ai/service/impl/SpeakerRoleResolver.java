@@ -29,6 +29,7 @@ public class SpeakerRoleResolver {
      * <p>证据不足、映射冲突或模型调用失败时保留原结果，不能按开口顺序猜测身份。</p>
      */
     public TranscriptionResult resolve(TranscriptionResult result, String llmSnapshot) {
+        // 1. 限定为两名已分离说话人的场景，缺少编号时不猜测面试官与候选人身份。
         Set<String> speakers = new LinkedHashSet<>();
         result.sentences().forEach(sentence -> {
             if (sentence.speakerId() != null && !sentence.speakerId().isBlank()) speakers.add(sentence.speakerId());
@@ -40,6 +41,7 @@ public class SpeakerRoleResolver {
         int stride = Math.max(1, (int) Math.ceil(sentences.size() / 80.0));
         Set<Integer> selected = new TreeSet<>();
         for (int index = 0; index < sentences.size(); index += stride) selected.add(index);
+        // 2. 在全程采样之外补充每位说话人的发言，避免话少的一方在样本中完全缺席。
         for (String speakerId : speakers) {
             int added = 0;
             for (int index = 0; index < sentences.size() && added < 5; index++) {
@@ -63,6 +65,7 @@ public class SpeakerRoleResolver {
                     + "{\"interviewerSpeakerId\":\"原始编号或空字符串\",\"candidateSpeakerId\":\"原始编号或空字符串\","
                     + "\"interviewerEvidence\":\"该人原话片段\",\"candidateEvidence\":\"该人原话片段\"}。",
                     null);
+            // 3. 验证返回编号属于原说话人集合，且两种角色不能指向同一个人。
             String interviewer = mapping.path("interviewerSpeakerId").asText("");
             String candidate = mapping.path("candidateSpeakerId").asText("");
             if (!speakers.contains(interviewer) || !speakers.contains(candidate) || interviewer.equals(candidate)) {
@@ -70,8 +73,10 @@ public class SpeakerRoleResolver {
             }
             String interviewerEvidence = mapping.path("interviewerEvidence").asText("");
             String candidateEvidence = mapping.path("candidateEvidence").asText("");
+            // 4. 两方都必须提供对应原话证据；证据不足保留原结果，交由用户手动校正。
             if (!hasEvidence(sentences, interviewer, interviewerEvidence)
                     || !hasEvidence(sentences, candidate, candidateEvidence)) return result;
+            // 5. 将确定后的角色应用到原句，保留原始文字和时间戳并重建可读转写。
             List<AsrSentence> mapped = new ArrayList<>(sentences.size());
             StringBuilder readable = new StringBuilder();
             for (AsrSentence sentence : sentences) {

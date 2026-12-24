@@ -30,15 +30,18 @@ public class ResumeAsyncServiceImpl implements ResumeAsyncService {
     @Override
     @Async("asyncExecutor")
     public void parse(Long resumeId, String processingToken) {
+        // 1. 读取本轮解析记录并核对令牌，已删除或已被重试替换的任务直接停止。
         UserResume resume = resumeMapper.selectById(resumeId);
         if (resume == null || processingToken == null || !processingToken.equals(resume.getProcessingToken())) {
             return;
         }
         try {
+            // 2. 从本地 PDF 提取正文，空正文按解析失败处理，禁止后续绑定为有效简历。
             String text = PdfParser.extractText(Path.of(uploadDir, resume.getFilePath()).toFile());
             if (text == null || text.isBlank()) {
                 throw new IllegalArgumentException("简历未解析出有效文本，请更换PDF文件");
             }
+            // 3. 解析返回后再次核对执行权，避免长耗时解析覆盖新任务状态。
             if (resumeMapper.ownsParse(resumeId, processingToken) == 0) return;
             resume.setParsedText(text.trim());
             resume.setParseStatus(UserResume.PARSE_SUCCESS);
@@ -49,6 +52,7 @@ public class ResumeAsyncServiceImpl implements ResumeAsyncService {
             resumeMapper.updateById(resume);
         } catch (Exception e) {
             log.warn("简历异步解析失败: resumeId={}", resumeId, e);
+            // 4. 失败只回写仍属于本线程的任务，并保留可展示的失败原因供用户重试。
             if (resumeMapper.ownsParse(resumeId, processingToken) > 0) {
                 resume.setParseStatus(UserResume.PARSE_FAILED);
                 resume.setParseError(limit(e.getMessage()));

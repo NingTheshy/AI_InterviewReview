@@ -65,6 +65,7 @@ public class ScoreResultParser {
     @Transactional
     public int parseAndSave(Interview interview, String scoreResultJson, String processingToken) {
         try {
+            // 1. 将令牌校验和整批结果写入置于同一行锁事务中，阻止旧任务提交过期结果。
             Interview locked = interviewMapper.selectForUpdate(interview.getId());
             if (locked == null || processingToken == null || !processingToken.equals(locked.getProcessingToken())) {
                 throw new IllegalStateException("面试任务令牌已失效");
@@ -75,6 +76,7 @@ public class ScoreResultParser {
                     ? root.path("scorableQuestionCount").asInt(0)
                     : inferLegacyScorableCount(questionsNode);
 
+            // 2. 提取已校验维度分，可计分题数为零时不生成整场评分。
             Integer dimensionContent = getInt(root, "dimensionContent");
             Integer dimensionLogic = getInt(root, "dimensionLogic");
             Integer dimensionExpression = getInt(root, "dimensionExpression");
@@ -82,6 +84,7 @@ public class ScoreResultParser {
             Integer dimensionCommunication = getInt(root, "dimensionCommunication");
 
             if (scorableQuestionCount > 0) {
+                // 不直接信任模型返回的总分，按后端固定维度权重重新汇总。
                 int weightedOverallScore = ScoringWeights.calculateOverallScore(
                         dimensionContent, dimensionLogic, dimensionExpression,
                         dimensionProfessional, dimensionCommunication);
@@ -105,12 +108,14 @@ public class ScoreResultParser {
             applySpeakerRoles(interview, questionsNode);
             interviewMapper.updateById(interview);
 
+            // 3. 读取当前有效问题作为匹配候选，记录已复用 ID，防止多道新题写入同一旧记录。
             List<InterviewQuestion> oldQuestions = questionMapper.selectList(new LambdaQueryWrapper<InterviewQuestion>()
                     .eq(InterviewQuestion::getInterviewId, interview.getId())
                     .and(w -> w.eq(InterviewQuestion::getIsActive, 1).or().isNull(InterviewQuestion::getIsActive))
                     .orderByAsc(InterviewQuestion::getQuestionIndex));
             Set<Long> retainedIds = new HashSet<>();
 
+            // 4. 将每题的原文、证据、难度和评分明细映射为持久化字段，再决定更新或新增。
             if (questionsNode.isArray()) {
                 for (JsonNode qNode : questionsNode) {
                     InterviewQuestion question = new InterviewQuestion();
@@ -147,6 +152,7 @@ public class ScoreResultParser {
                     question.setAnswerDifference(getText(qNode, "answerDifference"));
                     question.setAnswerEvidence(jsonArray(qNode, "answerEvidence"));
                     question.setCriticalErrors(jsonArray(qNode, "criticalErrors"));
+                    // 历史模型缺少独立差距字段时，从缺失点和错误点生成，避免复用改进建议混淆含义。
                     if (question.getAnswerDifference() == null || question.getAnswerDifference().isBlank()) {
                         question.setAnswerDifference(deriveAnswerDifference(qNode));
                     }
@@ -173,6 +179,7 @@ public class ScoreResultParser {
                     }
                 }
             }
+            // 5. 重评未再次识别出的旧问题仅归档，保留其主键及关联的用户笔记。
             for (InterviewQuestion old : oldQuestions) {
                 if (!retainedIds.contains(old.getId())) {
                     old.setIsActive(0);
@@ -195,6 +202,7 @@ public class ScoreResultParser {
     public int parseAndCompleteReanalysis(Interview interview, String scoreResultJson, String processingToken) {
         int count = parseAndSave(interview, scoreResultJson, processingToken);
         if (count <= 0) throw new BusinessException(ErrorCode.NO_SCORABLE_QUESTIONS.getCode(), ErrorCode.NO_SCORABLE_QUESTIONS.getMessage());
+        // 完成标记也属于替换事务；条件更新失败时连同本轮问题和分数一起回滚。
         if (interviewMapper.completeReanalysis(interview.getId(), processingToken) == 0) {
             throw new IllegalStateException("面试任务令牌已失效，拒绝提交重评结果");
         }
@@ -205,6 +213,7 @@ public class ScoreResultParser {
      * 在尚未复用的旧问题中，按指纹或文本与相近时间范围匹配，优先选择开始时间最接近者。
      */
     private InterviewQuestion findMatch(List<InterviewQuestion> oldQuestions, InterviewQuestion current, Set<Long> used) {
+        // 指纹不一致时允许同文本且时间相近的回退匹配，容忍识别边界的轻微漂移。
         return oldQuestions.stream().filter(old -> !used.contains(old.getId()))
                 .filter(old -> fingerprint(old).equals(current.getQuestionFingerprint())
                         || (normalize(old.getQuestionText()).equals(normalize(current.getQuestionText()))
@@ -306,6 +315,7 @@ public class ScoreResultParser {
             return;
         }
 
+        // 低置信度问答不参与角色投票，避免一次误识别反转整场说话人的业务角色。
         Map<String, int[]> votes = new HashMap<>();
         for (JsonNode question : questionsNode) {
             if ("LOW".equals(question.path("recognitionConfidence").asText())) continue;
@@ -337,6 +347,7 @@ public class ScoreResultParser {
                 roles.put(speakerId, existingRoles.getOrDefault(speakerId, "UNKNOWN"));
             }
         }
+        // 仅两人且一方角色明确时补全另一方；双方均不明确时不按发言顺序猜测。
         completeTwoSpeakerMapping(roles);
 
         StringBuilder readableTranscript = new StringBuilder();

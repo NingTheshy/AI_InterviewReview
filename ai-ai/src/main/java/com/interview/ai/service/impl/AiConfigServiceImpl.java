@@ -120,6 +120,7 @@ public class AiConfigServiceImpl implements AiConfigService {
     @Override
     @Transactional
     public void update(Long id, AiConfig config) {
+        // 1. 读取原配置，后续密钥保留、测试状态判断和审计都以此为基准。
         AiConfig existing = aiConfigMapper.selectById(id);
         if (existing == null) {
             throw new BusinessException(ErrorCode.AI_CONFIG_NOT_FOUND.getCode(),
@@ -127,6 +128,7 @@ public class AiConfigServiceImpl implements AiConfigService {
         }
 
         config.setId(id);
+        // 2. 提交原脱敏值表示不修改密钥；真正的新密钥需要重新加密存储。
         String existingPlainKey = secretCipher.decrypt(existing.getApiKey());
         String submittedKey = config.getApiKey();
         if (maskApiKey(existingPlainKey).equals(submittedKey)) {
@@ -138,6 +140,7 @@ public class AiConfigServiceImpl implements AiConfigService {
             config.setStatus(existing.getStatus());
         }
         validate(config);
+        // 3. 用运行参数指纹判断原测试是否仍适用，参数改变后必须重新测试才能设为默认。
         String newFingerprint = fingerprint(config, secretCipher.decrypt(config.getApiKey()));
         boolean runtimeChanged = !newFingerprint.equals(existing.getTestFingerprint());
         if (runtimeChanged) {
@@ -158,6 +161,7 @@ public class AiConfigServiceImpl implements AiConfigService {
             clearDefault(config.getConfigType());
         }
 
+        // 4. 保存配置并记录不含密钥的审计快照，避免凭据进入审计数据。
         aiConfigMapper.updateById(config);
         auditService.recordSuccess(SecurityUtils.getCurrentUserId(), "AI_CONFIG_UPDATE", "AI_CONFIG",
                 String.valueOf(id), safeAuditView(existing), safeAuditView(config));
@@ -222,6 +226,7 @@ public class AiConfigServiceImpl implements AiConfigService {
      */
     @Override
     public String testConnection(Long id, MultipartFile audioSample) {
+        // 1. 读取并校验待测试配置，测试当前指定项而不是自动选择其他默认模型。
         AiConfig config = aiConfigMapper.selectById(id);
         if (config == null) {
             throw new BusinessException(ErrorCode.AI_CONFIG_NOT_FOUND.getCode(), ErrorCode.AI_CONFIG_NOT_FOUND.getMessage());
@@ -229,6 +234,7 @@ public class AiConfigServiceImpl implements AiConfigService {
         validate(config);
         try {
             String message;
+            // 2. ASR 走真实样本上传和转写链路；LLM 用最小提示词验证调用是否成功。
             if (Integer.valueOf(ConfigType.ASR.getCode()).equals(config.getConfigType())) {
                 FileUtil.validateAudioFile(audioSample);
                 if (audioSample.getSize() > 20L * 1024 * 1024) {
@@ -255,6 +261,7 @@ public class AiConfigServiceImpl implements AiConfigService {
                 if (response == null || response.isBlank()) throw new IllegalStateException("模型返回空响应");
                 message = "文本模型配置测试成功";
             }
+            // 3. 成功后保存本次参数指纹，后续设为默认时再次核对测试结果与当前配置一致。
             config.setTestStatus(1);
             config.setTestFingerprint(fingerprint(config, secretCipher.decrypt(config.getApiKey())));
             config.setLastTestedAt(LocalDateTime.now());

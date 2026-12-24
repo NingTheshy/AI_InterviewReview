@@ -114,6 +114,7 @@ public class AdminServiceImpl implements AdminService {
     @Override
     @Transactional(isolation = Isolation.SERIALIZABLE)
     public void updateUserStatus(Long operatorUserId, Long userId, Integer status) {
+        // 1. 读取原状态，仅在真正禁用有效账号时检查最后管理者保护。
         User user = userMapper.selectById(userId);
         if (user == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND.getCode(),
@@ -124,6 +125,7 @@ public class AdminServiceImpl implements AdminService {
         if (Integer.valueOf(0).equals(status) && !Integer.valueOf(0).equals(beforeStatus)) {
             rbacService.assertCanDisableUser(operatorUserId, userId);
         }
+        // 2. 状态修改与成功审计同事务提交；后续认证请求会读取数据库中的最新状态。
         user.setStatus(status);
         userMapper.updateById(user);
         auditService.recordSuccess(operatorUserId, "USER_STATUS_UPDATE", "USER",
@@ -263,13 +265,16 @@ public class AdminServiceImpl implements AdminService {
      */
     @Override
     public PageResult<InterviewManagementResponse> searchInterviews(AdminInterviewQuery query) {
+        // 1. 限定分页、处理状态、回收站标记和时间范围，拒绝无效管理端筛选条件。
         validatePage(query.getPage(), query.getSize());
         if (query.getStatus() != null && (query.getStatus() < 0 || query.getStatus() > 3)) badFilter();
         if (query.getDeleted() != null && query.getDeleted() != 0 && query.getDeleted() != 1) badFilter();
         validateRange(query.getFrom(), query.getTo());
+        // 2. 通过专用管理查询包含未清理的回收站记录，不复用普通用户的默认逻辑删除筛选。
         Page<Interview> result = interviewMapper.selectAdminPage(new Page<>(query.getPage(), query.getSize()),
                 trim(query.getTitle()), trim(query.getUserKeyword()), trim(query.getCompany()),
                 trim(query.getPosition()), query.getStatus(), query.getDeleted(), query.getFrom(), query.getTo());
+        // 3. 批量补充所有者信息，昵称优先展示，避免列表只出现难以识别的用户 ID。
         List<Long> ids = result.getRecords().stream().map(Interview::getUserId).distinct().toList();
         Map<Long, User> users = getUsersByIds(ids);
         List<InterviewManagementResponse> records = result.getRecords().stream().map(interview -> {
@@ -316,6 +321,7 @@ public class AdminServiceImpl implements AdminService {
     @Override
     @Transactional
     public void retryInterview(Long interviewId) {
+        // 仍以面试所有者作为任务主体，管理员代操作也不能绕过该用户只能有一个处理中任务的规则。
         Interview interview = requireAdminInterview(interviewId);
         interviewService.retry(interviewId, interview.getUserId());
         auditService.recordSuccess(SecurityUtils.getCurrentUserId(), "INTERVIEW_ADMIN_RETRY",
@@ -481,6 +487,7 @@ public class AdminServiceImpl implements AdminService {
     @Override
     @Transactional
     public void setExperienceStatus(Long experienceId, Integer isPublic) {
+        // 1. 只治理仍发布的面经，作者已删除的内容不能通过管理员上架接口重新公开。
         InterviewExperience share = interviewExperienceMapper.selectById(experienceId);
         if (share == null || !InterviewExperience.PUBLISHED.equals(share.getPublishStatus())) {
             throw new BusinessException(ErrorCode.EXPERIENCE_NOT_FOUND.getCode(), ErrorCode.EXPERIENCE_NOT_FOUND.getMessage());
@@ -488,11 +495,13 @@ public class AdminServiceImpl implements AdminService {
         if (isPublic == null || (isPublic != 0 && isPublic != 1)) {
             throw new BusinessException(ErrorCode.BAD_REQUEST.getCode(), "面经治理状态只能是0或1");
         }
+        // 2. 治理状态与作者发布状态分离，上下架不会删除快照或清空评论、点赞及收藏。
         String beforeStatus = share.getModerationStatus();
         String nextStatus = isPublic == 1 ? InterviewExperience.NORMAL : InterviewExperience.BLOCKED;
         if (nextStatus.equals(beforeStatus)) return;
         share.setModerationStatus(nextStatus);
         interviewExperienceMapper.updateById(share);
+        // 3. 仅实际状态变更记录审计，重复设置相同状态直接返回。
         auditService.recordSuccess(SecurityUtils.getCurrentUserId(), "EXPERIENCE_STATUS_UPDATE",
                 "INTERVIEW_EXPERIENCE", String.valueOf(share.getId()), beforeStatus, nextStatus);
 
@@ -542,12 +551,14 @@ public class AdminServiceImpl implements AdminService {
      */
     @Override
     public PageResult<CommentManagementResponse> searchComments(AdminCommentQuery query) {
+        // 1. 固定管理端分页为 10/20/50，并验证删除状态及时间范围，保持各管理列表口径一致。
         if (query.getPage() < 1 || !Set.of(10, 20, 50).contains(query.getSize())
                 || (query.getStatus() == null || (query.getStatus() != 0 && query.getStatus() != 1))
                 || (query.getStartTime() != null && query.getEndTime() != null
                     && query.getStartTime().isAfter(query.getEndTime()))) {
             throw new BusinessException(ErrorCode.BAD_REQUEST.getCode(), "分页或筛选参数不合法");
         }
+        // 2. 专用查询返回评论作者、父评论和来源面经，管理员无需逐条跳转确认上下文。
         Page<InterviewComment> result = interviewCommentMapper.selectAdminPage(
                 new Page<>(query.getPage(), query.getSize()), query.getKeyword(), query.getAuthor(),
                 query.getExperience(), query.getUserId(), query.getStatus(),

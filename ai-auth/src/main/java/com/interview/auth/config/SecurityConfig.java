@@ -67,6 +67,7 @@ public class SecurityConfig {
      */
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        // 1. 使用 JWT 无状态认证，不依赖服务器会话恢复登录；具体权限由方法授权继续判断。
         http
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .csrf(AbstractHttpConfigurer::disable)
@@ -76,6 +77,7 @@ public class SecurityConfig {
                     // 文件的初始 REQUEST 仍需正常授权；流式写出后的内部再次分发不重复触发认证。
                     auth.requestMatchers(this::isFileRedispatch).permitAll();
                     auth.requestMatchers("/auth/login", "/auth/register", "/auth/send-code").permitAll();
+                    // 2. 只公开面经及评论的读取接口，发布、回复和其他业务请求仍须认证授权。
                     auth.requestMatchers(HttpMethod.GET,
                             "/experiences", "/experiences/{id}",
                             "/experiences/{id}/comments",
@@ -88,6 +90,7 @@ public class SecurityConfig {
                                 .permitAll();
                     }
                     auth.requestMatchers("/druid/**").hasAuthority("system:monitor:read");
+                    // 3. 采用公开白名单，其余路径默认要求登录，避免新增接口意外成为匿名入口。
                     auth.anyRequest().authenticated();
                 })
                 .exceptionHandling(ex -> ex
@@ -110,6 +113,7 @@ public class SecurityConfig {
      * 只放行文件请求的内部异步或错误分发；初次访问仍执行正常授权，避免响应提交后二次认证。
      */
     private boolean isFileRedispatch(HttpServletRequest request) {
+        // 先限定内部异步或错误分发，再核对原始文件路径；普通首次访问不能走该放行分支。
         DispatcherType type = request.getDispatcherType();
         if (type != DispatcherType.ASYNC && type != DispatcherType.ERROR) return false;
         Object original = type == DispatcherType.ERROR

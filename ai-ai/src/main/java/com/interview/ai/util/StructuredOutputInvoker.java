@@ -43,6 +43,7 @@ public class StructuredOutputInvoker {
      * @return 解析后的 JsonNode
      */
     public JsonNode invoke(LlmClient client, String prompt, String systemPrompt, Long configId) {
+        // 1. 按配置限制调用次数，避免格式异常时无上限地重复请求模型。
         int maxAttempts = properties.getMaxRetryAttempts();
         String lastResponse = null;
 
@@ -53,6 +54,7 @@ public class StructuredOutputInvoker {
                 log.info("LLM 调用重试: attempt={}/{}", attempt, maxAttempts);
             }
 
+            // 2. 获取原始输出；重试仅追加格式约束，原业务提示与系统规则保持不变。
             String response = client.call(currentPrompt, systemPrompt, configId);
 
             // 清理响应
@@ -62,6 +64,7 @@ public class StructuredOutputInvoker {
 
             // 尝试解析 JSON
             try {
+                // 3. 优先直接解析清理后的 JSON，成功后交由评分阶段继续校验业务字段。
                 JsonNode node = objectMapper.readTree(response);
                 log.info("LLM 调用成功: attempt={}", attempt);
                 return node;
@@ -71,6 +74,7 @@ public class StructuredOutputInvoker {
 
                 // 尝试本地修复
                 if (properties.isEnableJsonRepair()) {
+                    // 4. 尝试本地语法修复以减少额外调用；不补造参考答案或评分业务字段。
                     String repaired = repairJson(response);
                     if (repaired != null) {
                         try {

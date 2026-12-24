@@ -36,12 +36,14 @@ public final class ScoringWeights {
             Integer dimensionProfessional,
             Integer dimensionCommunication) {
 
+        // 1. 缺失维度按零处理，保证历史不完整结果也能进入统一的确定性计算。
         int content = dimensionContent != null ? dimensionContent : 0;
         int logic = dimensionLogic != null ? dimensionLogic : 0;
         int expression = dimensionExpression != null ? dimensionExpression : 0;
         int professional = dimensionProfessional != null ? dimensionProfessional : 0;
         int communication = dimensionCommunication != null ? dimensionCommunication : 0;
 
+        // 2. 使用后端固定权重汇总并四舍五入，不能直接采用模型自由给出的整场总分。
         return (int) Math.round(
                 content * CONTENT +
                 logic * LOGIC +

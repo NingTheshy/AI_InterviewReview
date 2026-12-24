@@ -59,6 +59,7 @@ public class AuditServiceImpl implements AuditService {
      */
     private void insert(Long operatorUserId, String action, String targetType, String targetId,
                         Object beforeData, Object afterData, boolean success, String reason) {
+        // 1. 保存稳定的动作码及对象标识，前后快照由调用方剔除密钥后传入。
         PermissionAuditLog log = new PermissionAuditLog();
         log.setOperatorUserId(operatorUserId);
         log.setAction(action);
@@ -66,6 +67,7 @@ public class AuditServiceImpl implements AuditService {
         log.setTargetId(targetId);
         log.setBeforeData(toJson(beforeData));
         log.setAfterData(toJson(afterData));
+        // 2. 补齐请求来源、结果和发生时间，便于管理端解释操作经过和失败原因。
         log.setSourceIp(resolveSourceIp());
         log.setSuccess(success ? 1 : 0);
         log.setFailureReason(reason);

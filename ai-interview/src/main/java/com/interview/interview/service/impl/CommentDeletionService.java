@@ -29,11 +29,13 @@ public class CommentDeletionService {
         if (root == null || Integer.valueOf(1).equals(root.getDeleted())) {
             throw new BusinessException(ErrorCode.NOT_FOUND.getCode(), ErrorCode.NOT_FOUND.getMessage());
         }
+        // 1. 取得与新增回复相同的面经锁，再确认根评论仍存在。
         commentMapper.lockExperience(root.getExperienceId());
         InterviewComment current = commentMapper.selectById(root.getId());
         if (current == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND.getCode(), ErrorCode.NOT_FOUND.getMessage());
         }
+        // 2. 使用逐层遍历收集整棵子树，已访问集合避免异常循环，深层回复不会消耗递归栈。
         List<Long> ids = new ArrayList<>();
         Set<Long> seen = new HashSet<>();
         List<Long> frontier = List.of(root.getId());
@@ -48,6 +50,7 @@ public class CommentDeletionService {
             }
             frontier = next;
         }
+        // 3. 每批最多删除 500 个节点，父评论和所有后代在同一事务中逻辑删除。
         for (int offset = 0; offset < ids.size(); offset += 500) {
             int updated = commentMapper.softDeleteIds(ids.subList(offset, Math.min(offset + 500, ids.size())));
             if (offset == 0 && updated == 0) {

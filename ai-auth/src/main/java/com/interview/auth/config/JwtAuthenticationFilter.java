@@ -60,11 +60,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
+        // 1. 从请求头提取 Bearer 凭证；未携带凭证的请求继续由接口公开规则决定是否放行。
         String header = request.getHeader("Authorization");
 
         if (header != null && header.startsWith("Bearer ")) {
             String token = header.substring(7);
 
+            // 2. 先验证签名和有效期，拒绝把不可信令牌中的用户信息用于身份认证。
             if (!jwtUtil.validateToken(token)) {
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                 response.setContentType("application/json;charset=UTF-8");
@@ -85,6 +87,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             Long userId = jwtUtil.getUserId(token);
             String username = jwtUtil.getUsername(token);
 
+            // 3. 实时读取用户状态，确保删除或禁用账号后旧令牌不能继续访问业务接口。
             User user = userMapper.selectById(userId);
             if (user == null) {
                 response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
@@ -103,6 +106,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     .map(SimpleGrantedAuthority::new)
                     .toList();
 
+            // 4. 将数据库权限装入本次请求的认证上下文，供方法级权限码校验使用。
             UsernamePasswordAuthenticationToken authentication =
                     new UsernamePasswordAuthenticationToken(userId, username, authorities);
             authentication.setDetails(username);

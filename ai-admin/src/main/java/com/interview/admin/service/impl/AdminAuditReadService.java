@@ -37,6 +37,7 @@ public class AdminAuditReadService {
      * 按 10/20/50 分页读取原始审计，批量补充用户和配置名称，不改写审计原记录。
      */
     public PageResult<AdminAuditLogResponse> list(int page, int size) {
+        // 1. 按管理端统一分页标准读取原始日志，保留数据库中的总记录数。
         if (page < 1 || (size != 10 && size != 20 && size != 50)) {
             throw new BusinessException(ErrorCode.BAD_REQUEST.getCode(), "分页参数不合法，仅支持每页10、20或50条");
         }
@@ -46,6 +47,7 @@ public class AdminAuditReadService {
             return new PageResult<>(List.of(), rawPage.getTotal(), page, size);
         }
 
+        // 2. 收集操作者与目标对象 ID，批量补充名称，避免逐行查库导致查询量随日志数增长。
         Set<Long> userIds = new LinkedHashSet<>();
         Set<Long> configIds = new LinkedHashSet<>();
         for (PermissionAuditLog log : logs) {
@@ -68,6 +70,7 @@ public class AdminAuditReadService {
                         .collect(Collectors.toMap(AdminAuditLookupMapper.ConfigLabel::getId,
                                 AdminAuditLookupMapper.ConfigLabel::getConfigName));
 
+        // 3. 将动作码、对象和前后状态转换为中文说明，只扩展响应，不改写原始审计证据。
         List<AdminAuditLogResponse> records = logs.stream()
                 .map(log -> toResponse(log, users, configs))
                 .toList();

@@ -33,6 +33,7 @@ public class InterviewMaintenanceScheduler {
      */
     @EventListener(ApplicationReadyEvent.class)
     public void recoverInterruptedTasks() {
+        // 1. 恢复未完成且租约过期的面试；真正执行前仍由异步服务原子领取租约。
         for (Interview interview : interviewMapper.selectRecoverable()) {
             try {
                 interviewAsyncService.processInterview(interview.getId());
@@ -40,6 +41,7 @@ public class InterviewMaintenanceScheduler {
                 log.error("恢复面试任务提交失败: interviewId={}", interview.getId(), e);
             }
         }
+        // 2. 简历解析先生成新令牌并领取执行权，再投递任务，防止多个实例重复恢复。
         resumeMapper.selectRecoverable().forEach(resume -> {
             String token = UUID.randomUUID().toString();
             if (resumeMapper.claimParse(resume.getId(), token, LocalDateTime.now().plusMinutes(5)) > 0) {
@@ -58,10 +60,12 @@ public class InterviewMaintenanceScheduler {
      */
     @Scheduled(fixedDelayString = "${interview.retention.cleanup-interval-ms:3600000}")
     public void purgeExpiredInterviews() {
+        // 1. 评论与面试分别执行各自保留策略，清理交给独立 Bean 以经过事务代理。
         commentCleanupService.purgeExpiredComments();
         for (Interview interview : interviewMapper.selectExpiredDeleted()) {
             cleanupService.purgeInterview(interview);
         }
+        // 2. 面试清理完成后再检查已移除简历，仅无任何面试引用时允许物理删除。
         resumeMapper.selectHiddenUnreferenced().forEach(cleanupService::purgeResume);
     }
 }

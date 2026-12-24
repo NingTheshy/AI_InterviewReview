@@ -79,6 +79,7 @@ public class TranscriptionServiceImpl implements TranscriptionService {
     private TranscriptionResult transcribeDetailed(String audioFilePath, AsrClient selectedClient,
                                                     AsrTranscriptionContext context) {
 
+        // 1. 检查已落盘的原始音频，避免对不存在的资源发起模型请求。
         Path path = Paths.get(audioFilePath);
         if (!Files.exists(path)) {
             throw new BusinessException(ErrorCode.BAD_REQUEST.getCode(),
@@ -124,8 +125,10 @@ public class TranscriptionServiceImpl implements TranscriptionService {
      */
     private TranscriptionResult transcribeWholeFile(Path source, WholeFileAsrClient client, String language,
                                                     AsrTranscriptionContext context) {
+        // 1. 为本次转写创建独立中间文件，原始音频保留用于播放和后续重试。
         Path preparedAudio = source.resolveSibling(".dashscope-asr-" + UUID.randomUUID() + ".wav");
         try {
+            // 2. 统一声道和采样格式，再按模型允许的时长检查本次实际提交的文件。
             double durationSeconds = audioPreprocessor.preprocessToMonoWav(source, preparedAudio);
             Duration maxDuration = client.maxRecommendedDuration();
             if (durationSeconds > maxDuration.toSeconds()) {
@@ -134,6 +137,7 @@ public class TranscriptionServiceImpl implements TranscriptionService {
                                 + Math.round(durationSeconds / 60.0) + " 分钟");
             }
 
+            // 3. 整段提交并保留句子、说话人和时间戳，不采用旧模型的音频分片方案。
             TranscriptionResult result = client.transcribeDetailed(preparedAudio, language, context)
                     .withAudioDurationSeconds((int) Math.ceil(durationSeconds));
             log.info("完整音频转写完成: 文件={}, 文本长度={}, 句子数={}",
@@ -141,6 +145,7 @@ public class TranscriptionServiceImpl implements TranscriptionService {
             return result;
         } finally {
             try {
+                // 4. 无论成功、失败或中断，都只清理本轮转换文件，不删除原音频。
                 Files.deleteIfExists(preparedAudio);
             } catch (IOException e) {
                 log.warn("清理 DashScope ASR 临时单声道音频失败: {}", preparedAudio, e);

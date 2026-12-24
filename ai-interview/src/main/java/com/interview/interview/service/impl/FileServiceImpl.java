@@ -42,10 +42,12 @@ public class FileServiceImpl implements FileService {
      */
     @Override
     public FileDownload prepareUserDownload(String filename, Long userId, String rangeHeader) {
+        // 1. 限制文件名并检查登录身份，再以本用户面试中的文件引用校验资源归属。
         validateFilename(filename);
         if (userId == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         }
+        // 2. 知道随机文件名不等于有权下载，音频或历史简历必须关联当前用户的面试。
         LambdaQueryWrapper<Interview> query = new LambdaQueryWrapper<Interview>()
                 .eq(Interview::getUserId, userId)
                 .and(files -> files.eq(Interview::getAudioFilePath, filename)
@@ -89,6 +91,7 @@ public class FileServiceImpl implements FileService {
      * 解析文件路径和单区间 Range 请求，不接受多区间以保持响应流逻辑和资源使用可预测。
      */
     private FileDownload prepare(String filename, String rangeHeader) {
+        // 1. 规范化路径并拒绝符号链接，只允许下载上传目录内的实际文件。
         Path directory = Path.of(uploadDir).toAbsolutePath().normalize();
         Path file = directory.resolve(filename).normalize();
         if (!file.startsWith(directory) || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
@@ -99,6 +102,7 @@ public class FileServiceImpl implements FileService {
             long start = 0;
             long end = size - 1;
             boolean partial = rangeHeader != null;
+            // 2. 单区间支持完整起止、开放终点和尾部范围，拒绝多区间或越界范围并返回 416。
             if (partial) {
                 if (size == 0 || !rangeHeader.startsWith("bytes=") || rangeHeader.indexOf(',') >= 0) {
                     throw invalidRange();
@@ -136,6 +140,7 @@ public class FileServiceImpl implements FileService {
     @Override
     public void copy(FileDownload download, OutputStream output) throws IOException {
         try (InputStream input = Files.newInputStream(download.path())) {
+            // 先定位再按剩余字节数限量复制，避免 Range 响应越界或将整文件载入内存。
             input.skipNBytes(download.start());
             byte[] buffer = new byte[8192];
             long remaining = download.length();

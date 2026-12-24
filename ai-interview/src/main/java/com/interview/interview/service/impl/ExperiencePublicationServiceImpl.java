@@ -61,9 +61,11 @@ public class ExperiencePublicationServiceImpl implements ExperienceService {
     @Override
     @Transactional
     public ExperienceDetailResponse getDetail(Long id, Long viewerId) {
+        // 1. 先确认发布与治理状态都允许公开，再累计浏览量，隐藏内容不对外提供详情。
         InterviewExperience experience = requireVisible(id);
         interactionMapper.incrementView(id);
         User author = userMapper.selectById(experience.getUserId());
+        // 2. 只从已选快照构建公开字段；关闭答案展示时不返回答案正文，不能仅在页面隐藏。
         List<ExperienceDetailResponse.QuestionItem> questions = selected(id).stream()
                 .map(q -> ExperienceDetailResponse.QuestionItem.builder().id(q.getId())
                         .questionIndex(q.getQuestionIndex()).questionText(q.getQuestionText())
@@ -89,6 +91,7 @@ public class ExperiencePublicationServiceImpl implements ExperienceService {
     @Override
     @Transactional
     public ExperiencePublicationResponse publish(Long interviewId, Long userId, ExperiencePublicationRequest request) {
+        // 1. 校验原面试或旧面经快照归属；原面试移除后仍可使用本人保存的旧快照重发。
         Interview source = interviewMapper.selectById(interviewId);
         InterviewExperience previous = request != null && request.getSourceExperienceId() != null
                 ? owned(request.getSourceExperienceId(), userId) : latest(interviewId, userId);
@@ -97,10 +100,12 @@ public class ExperiencePublicationServiceImpl implements ExperienceService {
         if (source == null && previous == null) throw notFound();
         if (source != null && !Integer.valueOf(InterviewStatus.COMPLETED.getCode()).equals(source.getStatus()) && previous == null)
             throw bad("只有已完成面试可以发布面经");
+        // 2. 按来源面试检查历史治理限制，防止删除重发绕过下架；同时限制当前发布唯一性。
         if (blocked(interviewId)) throw forbidden();
         if (experienceMapper.selectCount(new LambdaQueryWrapper<InterviewExperience>()
                 .eq(InterviewExperience::getInterviewId, interviewId)
                 .eq(InterviewExperience::getPublishStatus, InterviewExperience.PUBLISHED)) > 0) throw bad("本场面试已有公开面经");
+        // 3. 为本次发布创建全新记录，互动计数归零，不沿用旧面经的公开链接。
         String position = source != null ? source.getPositionTitle() : previous.getPositionTitle();
         InterviewExperience value = new InterviewExperience();
         value.setInterviewId(interviewId); value.setUserId(userId);
@@ -110,9 +115,11 @@ public class ExperiencePublicationServiceImpl implements ExperienceService {
         value.setShowAnswers(Boolean.TRUE.equals(request.getShowReferenceAnswers()) ? 1 : 0);
         value.setTitle(title(request.getTitle(), position));
         validatePublicHeader(value.getTitle(), position);
+        // 4. 从服务端候选题校验选题和实际公开内容，不信任客户端自行提交的题目或答案文字。
         Map<Long, ExperienceQuestionSnapshot> candidates = candidates(interviewId, userId, previous);
         List<ExperienceQuestionSnapshot> chosen = validateSelection(request, candidates);
         experienceMapper.insert(value);
+        // 5. 复制独立快照，后续原面试重评或清理不会修改这篇面经已公开的文字。
         for (ExperienceQuestionSnapshot candidate : chosen) {
             ExperienceQuestionSnapshot copy = copy(candidate, value.getId());
             copy.setSelected(1); snapshotMapper.insert(copy);
@@ -148,6 +155,7 @@ public class ExperiencePublicationServiceImpl implements ExperienceService {
     @Override
     @Transactional
     public ExperiencePublicationResponse updatePublication(Long experienceId, Long userId, ExperiencePublicationRequest request) {
+        // 1. 编辑只能针对本人仍发布且未被下架的面经，不允许借编辑解除管理员限制。
         InterviewExperience value = owned(experienceId, userId);
         if (!InterviewExperience.PUBLISHED.equals(value.getPublishStatus())) throw bad("已删除面经不能直接编辑，请重新发布");
         if (InterviewExperience.BLOCKED.equals(value.getModerationStatus())) throw forbidden();
@@ -157,6 +165,7 @@ public class ExperiencePublicationServiceImpl implements ExperienceService {
         validatePublicHeader(value.getTitle(), value.getPositionTitle());
         value.setShowAnswers(Boolean.TRUE.equals(request.getShowReferenceAnswers()) ? 1 : 0);
         experienceMapper.updateById(value);
+        // 2. 现有快照仅调整选中状态，新题才复制入库，避免原面试重评改写已发布题目。
         Map<Long, ExperienceQuestionSnapshot> stored = snapshots(value.getId()).stream()
                 .collect(Collectors.toMap(ExperienceQuestionSnapshot::getSourceQuestionId, Function.identity()));
         Set<Long> selectedIds = chosen.stream().map(ExperienceQuestionSnapshot::getSourceQuestionId).collect(Collectors.toSet());
@@ -176,12 +185,14 @@ public class ExperiencePublicationServiceImpl implements ExperienceService {
     @Override
     @Transactional
     public void deletePublication(Long experienceId, Long userId) {
+        // 1. 保留删除记录与题目快照，旧链接失效后仍可为作者后续重发提供候选内容。
         InterviewExperience value = owned(experienceId, userId);
         if (!InterviewExperience.PUBLISHED.equals(value.getPublishStatus())) return;
         if (InterviewExperience.BLOCKED.equals(value.getModerationStatus())) throw forbidden();
         value.setPublishStatus(InterviewExperience.DELETED);
         value.setLikeCount(0); value.setFavoriteCount(0);
         experienceMapper.updateById(value);
+        // 2. 清理这次发布的全部互动；重新发布生成新 ID，评论、点赞和收藏从零开始。
         interactionMapper.clearComments(experienceId);
         interactionMapper.clearLikes(experienceId);
         interactionMapper.clearFavorites(experienceId);
@@ -212,6 +223,7 @@ public class ExperiencePublicationServiceImpl implements ExperienceService {
     @Transactional
     public void like(Long experienceId, Long userId, boolean enabled) {
         requireVisible(experienceId);
+        // 唯一关系保证重复操作不重复插入，只有实际改变关系时才调整展示计数。
         int changed = enabled ? interactionMapper.addLike(experienceId, userId) : interactionMapper.removeLike(experienceId, userId);
         if (changed > 0) interactionMapper.changeLikeCount(experienceId, enabled ? 1 : -1);
     }
@@ -286,6 +298,7 @@ public class ExperiencePublicationServiceImpl implements ExperienceService {
             if (item == null || !filled(item.getQuestionText())) throw bad("所选题目不存在或为空");
             if (isSensitive(item.getQuestionType()) && !confirmed.contains(id))
                 throw bad("第" + item.getQuestionIndex() + "题涉及个人经历，需逐题确认");
+            // 隐私校验只检查实际将公开的文字，开启答案时才把答案纳入检测范围。
             String publicText = item.getQuestionText();
             if (Boolean.TRUE.equals(request.getShowReferenceAnswers())) {
                 if (!filled(item.getReferenceAnswer())) throw bad("第" + item.getQuestionIndex() + "题没有 AI 标准答案");

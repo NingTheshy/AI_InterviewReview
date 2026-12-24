@@ -47,15 +47,18 @@ public class AiConfigSecretCipher {
 
     /** 加密明文；空值保持不变，已经加密的值不会重复加密。 */
     public String encrypt(String value) {
+        // 1. 空值和已带版本前缀的密文原样返回，防止配置保存时重复加密。
         if (value == null || value.isBlank() || isEncrypted(value)) {
             return value;
         }
         try {
+            // 2. 每次生成独立随机 IV，使用标准 AES-GCM 实现完成加密与认证标签生成。
             byte[] iv = new byte[IV_LENGTH_BYTES];
             secureRandom.nextBytes(iv);
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
             cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(TAG_LENGTH_BITS, iv));
             byte[] cipherText = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
+            // 3. 按 IV 加认证密文的顺序封装，并附版本前缀，便于解密及兼容旧存储格式。
             byte[] payload = ByteBuffer.allocate(iv.length + cipherText.length)
                     .put(iv)
                     .put(cipherText)
@@ -68,6 +71,7 @@ public class AiConfigSecretCipher {
 
     /** 解密密文；未带版本前缀的旧值按明文返回，供一次性迁移使用。 */
     public String decrypt(String value) {
+        // 1. 仅解密本系统版本格式；无前缀旧值保留给启动迁移流程读取。
         if (value == null || value.isBlank() || !isEncrypted(value)) {
             return value;
         }
@@ -76,6 +80,7 @@ public class AiConfigSecretCipher {
             if (payload.length <= IV_LENGTH_BYTES) {
                 throw new IllegalStateException("AI API Key 密文格式无效");
             }
+            // 2. 还原 IV 与认证密文，交由标准 GCM 解密验证；验证失败不回退为明文使用。
             ByteBuffer buffer = ByteBuffer.wrap(payload);
             byte[] iv = new byte[IV_LENGTH_BYTES];
             buffer.get(iv);

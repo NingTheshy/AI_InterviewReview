@@ -47,6 +47,7 @@ public class FileUtil {
      * @throws BusinessException 文件为空、格式不支持或大小超限时抛出
      */
     public static void validateAudioFile(MultipartFile file) {
+        // 1. 先校验非空及 2GB 上限，避免不合法的大文件继续占用保存和探测资源。
         if (file == null || file.isEmpty()) {
             throw new BusinessException(ErrorCode.BAD_REQUEST.getCode(), "音频文件不能为空");
         }
@@ -56,6 +57,7 @@ public class FileUtil {
                     ErrorCode.AUDIO_FILE_TOO_LARGE.getMessage());
         }
 
+        // 2. 联合校验声明类型和扩展名；真实音频格式及时长仍需后续媒体探测确认。
         if (!ALLOWED_AUDIO_TYPES.contains(file.getContentType())) {
             throw new BusinessException(ErrorCode.AUDIO_FORMAT_NOT_SUPPORTED.getCode(),
                     "不支持的音频格式: " + file.getContentType());
@@ -131,6 +133,7 @@ public class FileUtil {
      * @throws IOException 文件保存失败时抛出
      */
     public static Path saveFile(MultipartFile file, String uploadDir, String fileName) throws IOException {
+        // 1. 只允许单个存储文件名，规范化后再次确认目标未越出上传目录。
         if (fileName == null || fileName.isBlank() || fileName.equals(".") || fileName.equals("..")
                 || fileName.contains("/") || fileName.contains("\\")) {
             throw new IOException("无效文件名");
@@ -143,6 +146,7 @@ public class FileUtil {
         if (!filePath.startsWith(uploadPath)) {
             throw new IOException("文件路径超出上传目录");
         }
+        // 2. 通过流复制到磁盘，避免为大音频申请与文件大小相同的内存数组。
         try (InputStream inputStream = file.getInputStream()) {
             Files.copy(inputStream, filePath);
         }

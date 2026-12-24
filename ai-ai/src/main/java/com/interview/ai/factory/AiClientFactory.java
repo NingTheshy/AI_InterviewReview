@@ -119,8 +119,10 @@ public class AiClientFactory {
      */
     public String snapshotDefault(ConfigType configType) {
         try {
+            // 1. 解析当前默认配置及实际使用的凭据，保证快照能够独立还原本次调用。
             AiConfig config = defaultConfig(configType);
             RuntimeConfig runtime = toRuntime(config);
+            // 2. 完整运行配置含 API Key，必须整体加密后才能持久化到面试任务。
             return secretCipher.encrypt(objectMapper.writeValueAsString(runtime));
         } catch (BusinessException e) {
             throw e;
@@ -191,6 +193,7 @@ public class AiClientFactory {
     }
 
     private AsrClient buildAsr(RuntimeConfig runtime) {
+        // 1. 校验供应商和模型白名单，明确拒绝不支持的 ASR 协议组合。
         if (!"dashscope".equalsIgnoreCase(runtime.provider())) {
             throw new BusinessException(ErrorCode.AI_CONFIG_NOT_FOUND.getCode(), "当前仅支持 DashScope 语音识别");
         }
@@ -198,6 +201,7 @@ public class AiClientFactory {
             throw new BusinessException(ErrorCode.AI_CONFIG_NOT_FOUND.getCode(),
                     "不支持的 DashScope ASR 模型: " + runtime.modelName());
         }
+        // 2. 按配置版本缓存 Spring AI 适配器；配置更新后使用新的缓存项。
         return dynamicAsrCache.computeIfAbsent(runtime.cacheKey(), ignored -> {
             AiProviderProperties properties = runtime.toProperties();
             return new SpringAiDashScopeAsrClient(
@@ -211,6 +215,7 @@ public class AiClientFactory {
     }
 
     private LlmClient buildLlm(RuntimeConfig runtime) {
+        // 同一配置版本复用客户端；只构建已支持的 DeepSeek 客户端，不跨供应商自动降级。
         return dynamicLlmCache.computeIfAbsent(runtime.cacheKey(), ignored -> {
             AiProviderProperties properties = runtime.toProperties();
             if ("deepseek".equalsIgnoreCase(runtime.provider())) {
@@ -227,9 +232,11 @@ public class AiClientFactory {
      * 校验模型与端点并解析凭据；数据库未填写密钥时才读取对应供应商的环境配置。
      */
     private RuntimeConfig toRuntime(AiConfig config) {
+        // 1. 先验证供应商、模型和端点组合，再读取凭据，避免构建无效客户端。
         AiProviderPolicy.validate(config.getConfigType(), config.getProvider(), config.getModelName(),
                 config.getApiEndpoint());
         String apiKey = secretCipher.decrypt(config.getApiKey());
+        // 2. 数据库密钥优先；只有未填写时才读取对应供应商的环境配置。
         if (!StringUtils.hasText(apiKey)) {
             AiProviderProperties fallback = aiProperties.getProvider(config.getProvider());
             apiKey = fallback == null ? null : fallback.getApiKey();
@@ -237,6 +244,7 @@ public class AiClientFactory {
         if (!StringUtils.hasText(apiKey) || apiKey.startsWith("your_")) {
             throw new BusinessException(ErrorCode.AI_CONFIG_NOT_FOUND.getCode(), "AI配置缺少可用API Key");
         }
+        // 3. 统一端点尾部斜杠，并将更新时间作为运行版本，隔离修改前后的客户端缓存。
         String endpoint = config.getApiEndpoint() == null ? "" : config.getApiEndpoint().replaceAll("/+$", "");
         return new RuntimeConfig(config.getId(), config.getProvider(), config.getModelName(), endpoint,
                 apiKey, config.getConfigType(), String.valueOf(config.getUpdatedAt()));

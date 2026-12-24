@@ -30,7 +30,9 @@ public class InterviewResourceAccessServiceImpl implements InterviewResourceAcce
 
     @Override
     public void requireOwnedQuestion(Long interviewId, Long questionId, Long userId) {
+        // 1. 功能权限不能代替资源归属，先确认用户拥有指定面试。
         requireOwnedInterview(interviewId, userId);
+        // 2. 再确认问题属于这场面试，避免合法面试 ID 搭配其他用户的问题 ID 绕过校验。
         requireQuestionInInterview(interviewId, questionId);
     }
 

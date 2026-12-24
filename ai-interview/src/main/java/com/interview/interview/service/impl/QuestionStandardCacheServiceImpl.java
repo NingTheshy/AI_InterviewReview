@@ -39,7 +39,9 @@ public class QuestionStandardCacheServiceImpl implements QuestionStandardCacheSe
      */
     @Override
     public List<ScoringService.SavedRubric> load(Interview interview) {
+        // 1. 从任务快照读取模型版本，不能用管理员当前默认模型匹配正在执行的任务缓存。
         AiClientFactory.SnapshotMetadata model = aiClientFactory.snapshotMetadata(interview.getLlmConfigSnapshot(), ConfigType.LLM);
+        // 2. 通用题允许复用，个人题必须同时匹配用户、面试和简历版本，防止跨用户泄露。
         LambdaQueryWrapper<QuestionStandardCache> query = new LambdaQueryWrapper<QuestionStandardCache>()
                 .eq(QuestionStandardCache::getProvider, model.provider())
                 .eq(QuestionStandardCache::getModelName, model.modelName())
@@ -66,6 +68,7 @@ public class QuestionStandardCacheServiceImpl implements QuestionStandardCacheSe
             AiClientFactory.SnapshotMetadata model = aiClientFactory.snapshotMetadata(interview.getLlmConfigSnapshot(), ConfigType.LLM);
             JsonNode questions = objectMapper.readTree(scoreResultJson).path("questions");
             if (!questions.isArray()) return;
+            // 1. 只缓存完整参考标准；带追问的问题链不以主问题的缓存键简单复用。
             for (JsonNode question : questions) {
                 if (!question.path("followUpTexts").isEmpty()) continue;
                 String reference = question.path("referenceAnswer").asText("");
@@ -74,6 +77,7 @@ public class QuestionStandardCacheServiceImpl implements QuestionStandardCacheSe
                 String type = question.path("questionType").asText("OBJECTIVE");
                 boolean personal = PERSONAL_TYPES.contains(type);
                 String normalizedQuestion = normalize(question.path("questionText").asText());
+                // 2. 将岗位、JD、模型和提示词版本纳入键；个人题额外隔离用户及简历版本。
                 String context = normalizedQuestion + '|' + normalize(interview.getPositionTitle()) + '|'
                         + normalize(interview.getIndustry()) + '|'
                         + sha256(interview.getJdText() == null ? "" : interview.getJdText())
@@ -90,6 +94,7 @@ public class QuestionStandardCacheServiceImpl implements QuestionStandardCacheSe
                 value.setProvider(model.provider()); value.setModelName(model.modelName()); value.setConfigVersion(model.version());
                 value.setPromptVersion(PROMPT_VERSION); value.setReferenceAnswer(reference);
                 // 通用缓存可跨用户复用，只保存标准，不复制当前候选人的证据与错误。
+                // 3. 逐项重建标准字段，排除本轮回答、得分、错误与证据，避免混入公共缓存。
                 ObjectNode standard = objectMapper.createObjectNode();
                 standard.put("version", PROMPT_VERSION);
                 for (String field : List.of("domain", "questionCategory", "difficultyReason")) {

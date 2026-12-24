@@ -68,11 +68,13 @@ public final class PdfParser {
     }
 
     private static String extractTextFromFile(File file) throws IOException {
+        // 1. 按文件加载 PDF 并自动关闭文档；这里只提取已有文本，不对扫描图片执行 OCR。
         try (PDDocument document = Loader.loadPDF(file)) {
             PDFTextStripper stripper = new PDFTextStripper();
             String text = stripper.getText(document);
             log.info("PDF 解析完成: 文件={}, 页数={}, 文本长度={}",
                     file.getName(), document.getNumberOfPages(), text.length());
+            // 2. 规范化空白后返回正文，是否为空及能否绑定面试由简历业务层判定。
             return cleanText(text);
         } catch (IOException e) {
             log.error("PDF 解析失败: 文件={}", file.getName(), e);

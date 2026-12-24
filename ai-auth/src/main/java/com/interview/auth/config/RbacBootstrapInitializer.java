@@ -49,9 +49,11 @@ public class RbacBootstrapInitializer implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
+        // 1. 已有有效管理者时立即退出，应用重启不能覆盖已有账号或重置其角色。
         if (rbacService.hasEffectivePermissionManager()) {
             return;
         }
+        // 2. 仅首次引导读取环境配置；生产环境缺少配置时启动失败，避免部署后无人可管理。
         boolean production = Arrays.stream(environment.getActiveProfiles())
                 .anyMatch("prod"::equalsIgnoreCase);
         if (isBlank(username) || isBlank(password) || isBlank(email)) {
@@ -62,6 +64,7 @@ public class RbacBootstrapInitializer implements ApplicationRunner {
             return;
         }
         validatePassword(password);
+        // 3. 不把同名或同邮箱的已有普通账号自动提升为管理员，冲突时要求显式处理。
         long duplicate = userMapper.selectCount(new LambdaQueryWrapper<User>()
                 .eq(User::getUsername, username)
                 .or()
@@ -70,6 +73,7 @@ public class RbacBootstrapInitializer implements ApplicationRunner {
             throw new IllegalStateException("初始管理员用户名或邮箱已存在，请更换配置或手工恢复管理权限");
         }
 
+        // 4. 创建账号与分配 USER、ADMIN 两个角色同事务完成，管理员权限仍来自角色权限关系。
         User user = new User();
         user.setUsername(username.trim());
         user.setEmail(email.trim());

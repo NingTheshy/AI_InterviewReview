@@ -67,11 +67,13 @@ public class RbacServiceImpl implements RbacService {
     @Override
     @Transactional(isolation = Isolation.SERIALIZABLE)
     public void replaceUserRoles(Long operatorUserId, Long targetUserId, Set<String> roleCodes) {
+        // 1. 读取原角色用于审计，并禁止操作者通过修改自己的角色调整自身权限。
         Set<String> before = getRoleCodes(targetUserId);
         if (operatorUserId != null && operatorUserId.equals(targetUserId)) {
             reject(operatorUserId, targetUserId, before, roleCodes, "不能修改自己的角色");
         }
 
+        // 2. 规范化目标角色；空集合恢复普通用户，管理员同时具备普通用户角色。
         Set<String> normalized = normalizeRoleCodes(roleCodes);
         if (normalized.isEmpty()) {
             normalized.add(RoleCodes.USER);
@@ -80,6 +82,7 @@ public class RbacServiceImpl implements RbacService {
             normalized.add(RoleCodes.USER);
         }
 
+        // 3. 只接受数据库中已启用的角色，不允许写入不存在或禁用的角色关系。
         List<Role> roles = roleMapper.selectList(new LambdaQueryWrapper<Role>()
                 .in(Role::getRoleName, normalized)
                 .eq(Role::getStatus, 1));
@@ -88,6 +91,7 @@ public class RbacServiceImpl implements RbacService {
             reject(operatorUserId, targetUserId, before, normalized, "包含不存在或已禁用的角色");
         }
 
+        // 4. 按角色权限并集校验授权范围，管理员也不能授予超出自身权限的角色。
         Set<String> requestedPermissions = roles.isEmpty()
                 ? Set.of()
                 : new LinkedHashSet<>(rbacMapper.selectPermissionCodesByRoleIds(
@@ -96,6 +100,7 @@ public class RbacServiceImpl implements RbacService {
             reject(operatorUserId, targetUserId, before, normalized, "不能授予超出自身权限范围的角色");
         }
 
+        // 5. 按实际授权能力保护最后管理者，而不是仅检查是否还有 ADMIN 角色名称。
         boolean removesPermissionManager = getPermissionCodes(targetUserId)
                 .contains(PermissionCodes.USER_ROLE_ASSIGN)
                 && !requestedPermissions.contains(PermissionCodes.USER_ROLE_ASSIGN);
@@ -103,6 +108,7 @@ public class RbacServiceImpl implements RbacService {
             assertAnotherPermissionManagerExists(operatorUserId, targetUserId, before, normalized);
         }
 
+        // 6. 在同一事务内替换全部关系并记录前后状态，避免出现中间态的无角色账号。
         userRoleMapper.deleteByUserId(targetUserId);
         roles.forEach(role -> insertUserRole(targetUserId, role.getId()));
         auditService.recordSuccess(operatorUserId, ROLE_ASSIGN_ACTION, "USER",

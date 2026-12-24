@@ -72,6 +72,7 @@ public class InterviewAsyncServiceImpl implements InterviewAsyncService {
     @Async("asyncExecutor")
     public void processInterview(Long interviewId) {
         String token = UUID.randomUUID().toString();
+        // 启动恢复也必须先争抢租约，防止多个实例同时恢复同一条任务。
         if (interviewMapper.claimTask(interviewId, token, LocalDateTime.now().plusMinutes(5)) == 0) {
             log.info("面试任务仍被有效租约占用，跳过恢复: id={}", interviewId);
             return;
@@ -92,6 +93,7 @@ public class InterviewAsyncServiceImpl implements InterviewAsyncService {
      */
     private void runPipeline(Long interviewId, String processingToken) {
         log.info("开始异步处理面试: id={}", interviewId);
+        // 1. 读取任务并核对执行令牌，过期线程或已被取消的任务不继续推进。
         Interview interview = interviewMapper.selectById(interviewId);
         if (interview == null) {
             log.error("面试记录不存在: id={}", interviewId);
@@ -103,6 +105,7 @@ public class InterviewAsyncServiceImpl implements InterviewAsyncService {
         }
         try {
             TranscriptionResult transcription;
+            // 2. 已保存完整句子转写时复用，否则调用 ASR，避免阶段重试重复转写和计费。
             if (interview.getProcessingStep() != null && interview.getProcessingStep() >= 1
                     && interview.getTranscriptSegments() != null && !interview.getTranscriptSegments().isBlank()) {
                 List<AsrSentence> sentences = objectMapper.readValue(interview.getTranscriptSegments(),
@@ -123,6 +126,7 @@ public class InterviewAsyncServiceImpl implements InterviewAsyncService {
                     throw new BusinessException(ErrorCode.PROCESSING_FAILED.getCode(),
                             "语音转文字结果为空，请检查音频文件");
                 }
+                // 外部调用可能持续数分钟，落库前再次确认任务未被取消或接管。
                 assertOwnership(interviewId, processingToken);
                 interview.setTranscriptText(transcript);
                 interview.setTranscriptSegments(objectMapper.writeValueAsString(transcription.sentences()));
@@ -134,7 +138,7 @@ public class InterviewAsyncServiceImpl implements InterviewAsyncService {
                         interviewId, transcript.length(), transcription.sentences().size());
             }
 
-            // ASR 只有匿名 speakerId；尽早解析业务角色，使轮询中的转写也能显示面试官/应聘者。
+            // 3. ASR 只有匿名 speakerId；尽早解析角色，使轮询转写能显示面试官和应聘者。
             if (transcription.sentences().stream().map(AsrSentence::speakerId).filter(java.util.Objects::nonNull)
                     .distinct().limit(3).count() == 2
                     && transcription.sentences().stream().anyMatch(sentence -> "UNKNOWN".equals(sentence.speakerRole()))) {
@@ -149,10 +153,11 @@ public class InterviewAsyncServiceImpl implements InterviewAsyncService {
                 interviewMapper.updateById(interview);
             }
 
-            // 步骤 2: 问答识别、满分标准生成、逐项比对与服务端计分
+            // 4. 识别问答、生成或复用参考标准，再比对回答并由服务端确定性计分。
             updateStep(interview, 2, processingToken);
             String jdText = interview.getJdText();
             String resumeText = interview.getResumeText();
+            // 缓存只复用参考答案与量表，本轮候选人的回答仍需重新比对评分。
             List<ScoringService.SavedRubric> savedRubrics = standardCacheService.load(interview);
             TranscriptionResult transcriptionForScoring = transcription;
             String scoreResult = withLeaseRenewal(interviewId, processingToken, () ->
@@ -161,16 +166,17 @@ public class InterviewAsyncServiceImpl implements InterviewAsyncService {
                             interview.getLlmConfigSnapshot(), savedRubrics));
             standardCacheService.save(interview, scoreResult);
 
-            // 步骤 3: 解析评分结果
+            // 5. 在令牌校验及事务保护下保存评分；无可靠计分问题时保留问题并标记失败。
             updateStep(interview, 3, processingToken);
             assertOwnership(interviewId, processingToken);
             int scorableQuestionCount = scoreResultParser.parseAndSave(interview, scoreResult, processingToken);
+            // 保留已识别的问题用于人工校正，但没有可靠问题时不能把整场任务标为成功。
             if (scorableQuestionCount == 0) {
                 throw new BusinessException(ErrorCode.NO_SCORABLE_QUESTIONS.getCode(),
                         ErrorCode.NO_SCORABLE_QUESTIONS.getMessage());
             }
 
-            // 步骤 4: 完成
+            // 6. 用带令牌的条件更新结束任务，防止取消或接管后的旧线程标记成功。
             updateStep(interview, 4, processingToken);
             if (interviewMapper.completeTask(interviewId, processingToken) == 0) {
                 throw new IllegalStateException("面试任务令牌已失效，拒绝完成写入");
@@ -178,6 +184,7 @@ public class InterviewAsyncServiceImpl implements InterviewAsyncService {
             log.info("面试处理完成: id={}", interviewId);
         } catch (Exception e) {
             log.error("面试处理失败: id={}", interviewId, e);
+            // 失去执行权的线程不得回写失败，否则可能覆盖新工作线程已经提交的状态。
             if (interviewMapper.ownsTask(interviewId, processingToken) > 0) {
                 String errorCode = e instanceof BusinessException business
                         && business.getCode() == ErrorCode.NO_SCORABLE_QUESTIONS.getCode()
@@ -199,6 +206,7 @@ public class InterviewAsyncServiceImpl implements InterviewAsyncService {
                 || !processingToken.equals(interview.getProcessingToken())) {
             return;
         }
+        // 以重评前是否有分数决定失败回退状态，避免一次重评失败让可用旧结果消失。
         boolean hadReliableResult = interview.getOverallScore() != null;
         try {
             List<AsrSentence> sentences = objectMapper.readValue(interview.getTranscriptSegments(),
@@ -224,6 +232,7 @@ public class InterviewAsyncServiceImpl implements InterviewAsyncService {
                             interview.getResumeText(), interview.getPositionTitle(), interview.getCompanyName(), interview.getIndustry(),
                             interview.getLlmConfigSnapshot(), savedRubrics));
             standardCacheService.save(interview, scoreResult);
+            // 在替换旧结果之前拦截全量低置信度结果，旧问题及评分不受影响。
             if (objectMapper.readTree(scoreResult).path("scorableQuestionCount").asInt(0) == 0) {
                 throw new BusinessException(ErrorCode.NO_SCORABLE_QUESTIONS.getCode(),
                         ErrorCode.NO_SCORABLE_QUESTIONS.getMessage());
@@ -268,10 +277,12 @@ public class InterviewAsyncServiceImpl implements InterviewAsyncService {
             thread.setDaemon(true);
             return thread;
         });
+        // 独立心跳线程在模型请求阻塞时仍可续租，不以模型调用耗时判断任务已经失联。
         renewer.scheduleAtFixedRate(() -> {
             if (interviewMapper.heartbeat(interviewId, token, LocalDateTime.now().plusMinutes(5)) == 0) lost.set(true);
         }, 30, 30, TimeUnit.SECONDS);
         try {
+            // 无法中断的外部请求即使正常返回，也必须通过租约和令牌检查后才能继续。
             T result = operation.call();
             if (lost.get()) throw new IllegalStateException("面试任务租约已失效");
             assertOwnership(interviewId, token);

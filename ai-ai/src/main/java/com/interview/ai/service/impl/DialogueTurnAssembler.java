@@ -19,6 +19,7 @@ public final class DialogueTurnAssembler {
      */
     public static List<DialogueTurn> assemble(List<AsrSentence> sentences) {
         if (sentences == null || sentences.isEmpty()) return List.of();
+        // 1. 排序句子索引而不改动原集合，使展示发言仍能追溯到原始句子位置。
         List<Integer> ordered = new ArrayList<>();
         for (int index = 0; index < sentences.size(); index++) {
             if (sentences.get(index) != null) ordered.add(index);
@@ -39,6 +40,7 @@ public final class DialogueTurnAssembler {
             AsrSentence sentence = sentences.get(index);
             String nextSpeaker = sentence.speakerId();
             String nextRole = sentence.speakerRole() == null ? AsrSentence.UNKNOWN_ROLE : sentence.speakerRole();
+            // 2. 只有连续同编号、同角色、同转写分组的句子才合并，未知编号不会误拼在一起。
             boolean sameSpeaker = !source.isEmpty() && speakerId != null && !speakerId.isBlank()
                     && speakerId.equals(nextSpeaker) && role.equals(nextRole)
                     && transcriptIndex == sentence.transcriptIndex();
@@ -60,6 +62,7 @@ public final class DialogueTurnAssembler {
             text.append(sentence.text() == null ? "" : sentence.text());
             source.add(index);
         }
+        // 3. 循环结束后补交最后一段发言，否则末尾说话人的内容会丢失。
         if (!source.isEmpty()) {
             result.add(new DialogueTurn(result.size() + 1, speakerId, role, start, end,
                     text.toString(), List.copyOf(source), transcriptIndex));

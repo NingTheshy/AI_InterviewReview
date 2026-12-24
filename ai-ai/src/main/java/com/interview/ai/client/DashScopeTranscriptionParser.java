@@ -32,6 +32,7 @@ public final class DashScopeTranscriptionParser {
      * @throws Exception JSON 无法解析或句子必需字段无效时抛出
      */
     public TranscriptionResult parse(String resultJson, boolean diarizationEnabled) throws Exception {
+        // 1. 验证结果结构，按厂商原转写分组逐句解析，保留分组边界供发言聚合使用。
         JsonNode transcripts = objectMapper.readTree(resultJson).path("transcripts");
         if (!transcripts.isArray()) {
             throw invalidResult("DashScope ASR 未返回 transcripts 数组");
@@ -45,6 +46,7 @@ public final class DashScopeTranscriptionParser {
             for (JsonNode sentence : sentenceNodes) {
                 String text = sentence.path("text").asText().trim();
                 if (!StringUtils.hasText(text)) continue;
+                // 2. 句子时间戳是问答定位的基础数据，缺失或倒置时拒绝整份无效结果。
                 long start = requiredTime(sentence, "begin_time");
                 long end = requiredTime(sentence, "end_time");
                 if (start < 0 || end < start) throw invalidResult("DashScope ASR 句子时间戳无效");
@@ -52,6 +54,7 @@ public final class DashScopeTranscriptionParser {
                 if (diarizationEnabled && !StringUtils.hasText(speakerId)) {
                     throw invalidResult("DashScope ASR 已开启说话人分离，但句子缺少 speaker_id");
                 }
+                // 3. speakerId 仅代表匿名声纹编号；业务角色交由后续识别，不按编号顺序赋值。
                 List<AsrWord> words = parseWords(sentence.path("words"));
                 sentences.add(new AsrSentence(text, speakerId, AsrSentence.UNKNOWN_ROLE, start, end, words,
                         transcriptIndex));

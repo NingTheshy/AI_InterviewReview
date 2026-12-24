@@ -110,6 +110,7 @@ public class SpringAiDeepSeekLlmClient implements LlmClient {
      * <p>系统提示可为空；空模型响应转为空字符串，交由上层结构化输出校验处理。</p>
      */
     private String doCall(String prompt, String systemPrompt) {
+        // 1. 用 Spring AI 消息类型分别承载系统规则和分析材料，保持两类输入的语义边界。
         List<Message> messages = new ArrayList<>();
         if (systemPrompt != null && !systemPrompt.isBlank()) {
             messages.add(new SystemMessage(systemPrompt));
@@ -120,6 +121,7 @@ public class SpringAiDeepSeekLlmClient implements LlmClient {
                 prompt.length(), properties.getModelName(), callTimeout.getSeconds());
         long startTime = System.currentTimeMillis();
 
+        // 2. 同步模型调用放入弹性线程池，并限制等待时间，避免业务线程无限挂起。
         String response = Mono.fromCallable(() -> chatModel.call(new Prompt(messages))
                         .getResult().getOutput().getText())
                 .subscribeOn(Schedulers.boundedElastic())

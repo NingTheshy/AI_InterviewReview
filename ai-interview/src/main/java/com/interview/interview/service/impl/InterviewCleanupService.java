@@ -32,9 +32,11 @@ public class InterviewCleanupService {
      */
     @Transactional
     public void purgeInterview(Interview interview) {
+        // 1. 先清理依赖问题 ID 的私人笔记，再删除问题及该面试专属的标准答案缓存。
         interviewMapper.physicallyDeleteNotes(interview.getId());
         interviewMapper.physicallyDeleteQuestions(interview.getId());
         standardCacheMapper.deletePersonalByInterview(interview.getId());
+        // 2. 抹除转写、简历正文和模型配置快照，只留下最小删除审计记录。
         interviewMapper.markPurged(interview.getId());
         // 这里只删除本场音频，共享简历和独立发布的面经由各自生命周期管理。
         deleteFile(interview.getAudioFilePath());
@@ -49,6 +51,7 @@ public class InterviewCleanupService {
     }
 
     private void deleteFile(String filename) {
+        // 仅允许上传目录内的单个文件名，历史异常路径不能被清理任务用于任意文件删除。
         if (filename == null || filename.isBlank() || filename.contains("/") || filename.contains("\\")) return;
         Path directory = Path.of(uploadDir).toAbsolutePath().normalize();
         Path file = directory.resolve(filename).normalize();

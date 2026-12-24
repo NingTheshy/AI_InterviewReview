@@ -44,11 +44,13 @@ public class ResumeServiceImpl implements ResumeService {
     @Override
     @Transactional
     public UserResume upload(Long userId, MultipartFile file) {
+        // 1. 校验 PDF 并生成随机存储名，用户原文件名仅作为展示信息保留。
         FileUtil.validateResumeFile(file);
         String storedName = FileUtil.generateFileName(file.getOriginalFilename());
         Path saved = null;
         try {
             saved = FileUtil.saveFile(file, uploadDir, storedName);
+            // 2. 在当前用户范围内按内容摘要查重，复用未移除记录并删除本次重复文件。
             String hash = sha256(file.getBytes());
             UserResume reusable = resumeMapper.findReusable(userId, hash);
             if (reusable != null) {
@@ -56,6 +58,7 @@ public class ResumeServiceImpl implements ResumeService {
                 return reusable;
             }
 
+            // 3. 新建独立简历版本并标记解析中；上传请求不等待耗时 PDF 解析。
             UserResume resume = new UserResume();
             resume.setUserId(userId);
             resume.setOriginalName(file.getOriginalFilename());
@@ -71,6 +74,7 @@ public class ResumeServiceImpl implements ResumeService {
             resume.setHeartbeatAt(LocalDateTime.now());
             resume.setLeaseExpiresAt(LocalDateTime.now().plusMinutes(5));
             resumeMapper.insert(resume);
+            // 4. 等记录提交后再投递解析任务，保证异步线程能读取本轮令牌及文件路径。
             submitAfterCommit(resume, token);
             return resume;
         } catch (BusinessException e) {
@@ -107,6 +111,7 @@ public class ResumeServiceImpl implements ResumeService {
         if (resumeId == null) {
             throw new BusinessException(ErrorCode.RESUME_REQUIRED.getCode(), ErrorCode.RESUME_REQUIRED.getMessage());
         }
+        // 所有权校验与解析成功缺一不可；正文为空也不能作为面试的评分依据。
         UserResume resume = get(resumeId, userId);
         if (!Integer.valueOf(UserResume.PARSE_SUCCESS).equals(resume.getParseStatus())
                 || resume.getParsedText() == null || resume.getParsedText().isBlank()) {
@@ -121,11 +126,13 @@ public class ResumeServiceImpl implements ResumeService {
     @Override
     @Transactional
     public void retry(Long resumeId, Long userId) {
+        // 1. 拒绝有效租约内的重复解析，租约过期或原任务失败后才允许重新发起。
         UserResume resume = get(resumeId, userId);
         if (Integer.valueOf(UserResume.PARSE_PROCESSING).equals(resume.getParseStatus())
                 && resume.getLeaseExpiresAt() != null && resume.getLeaseExpiresAt().isAfter(LocalDateTime.now())) {
             throw new BusinessException(ErrorCode.RESUME_NOT_READY.getCode(), "简历正在解析中");
         }
+        // 2. 重置解析产物并生成新令牌，使旧解析线程不能写回本轮结果。
         String token = UUID.randomUUID().toString();
         resume.setParseStatus(UserResume.PARSE_PROCESSING);
         resume.setParseError(null);
@@ -144,6 +151,7 @@ public class ResumeServiceImpl implements ResumeService {
     @Override
     public void delete(Long resumeId, Long userId) {
         UserResume resume = get(resumeId, userId);
+        // 这里只做逻辑移除，历史面试依赖的正文快照和简历原文件继续保留。
         resumeMapper.deleteById(resume.getId());
     }
 

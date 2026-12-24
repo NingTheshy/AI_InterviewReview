@@ -41,10 +41,12 @@ public class JwtUtil {
      * @return JWT Token 字符串
      */
     public String generateToken(Long userId, String username) {
+        // 1. 按配置的秒数计算到期时间，并为每次登录生成独立 JTI，供主动退出时加入黑名单。
         Date now = new Date();
         Date expiryDate = new Date(now.getTime() + expiration * 1000);
         String jti = java.util.UUID.randomUUID().toString();
 
+        // 2. 令牌只承载身份和有效期，角色及权限仍在每次请求时从数据库读取。
         return Jwts.builder()
                 .id(jti)
                 .subject(String.valueOf(userId))

@@ -67,11 +67,13 @@ public class CommentServiceImpl implements CommentService {
      * 按层分页而非递归加载整棵评论树，并批量补齐作者与被回复者信息。
      */
     private PageResult<CommentResponse> listPage(Long experienceId, Long parentId, int page, int size) {
+        // 1. 每次只读取指定父评论的直接回复，避免一次加载任意深度的整棵评论树。
         if (page < 1 || size < 1 || size > 50) {
             throw new BusinessException(ErrorCode.BAD_REQUEST.getCode(), "分页参数不合法");
         }
         Page<InterviewComment> result = commentMapper.selectThreadPage(new Page<>(page, size), experienceId, parentId);
 
+        // 2. 合并作者与被回复者 ID 后批量查用户，避免每条评论分别查询两次用户信息。
         List<Long> userIds = result.getRecords().stream()
                 .flatMap(comment -> Stream.of(comment.getUserId(), comment.getReplyToUserId()))
                 .filter(java.util.Objects::nonNull)
@@ -85,6 +87,7 @@ public class CommentServiceImpl implements CommentService {
                     .collect(Collectors.toMap(User::getId, u -> u, (a, b) -> a));
         }
 
+        // 3. 组装本层评论及回复对象昵称，层级关系由 parentId 和回复数量提供给前端按需展开。
         Map<Long, User> finalUserMap = userMap;
         List<CommentResponse> commentResponses = result.getRecords().stream()
                 .map(comment -> {
@@ -134,9 +137,11 @@ public class CommentServiceImpl implements CommentService {
                     ErrorCode.COMMENT_TOO_LONG.getMessage());
         }
 
+        // 1. 评论树写入与删除共用面经行锁，避免父评论删除过程中新增未被收集的回复。
         InterviewExperience experience = requireVisible(experienceId);
         commentMapper.lockExperience(experience.getId());
         Long replyToUserId = null;
+        // 2. 回复对象必须有效且属于同一面经，禁止跨面经挂接父子关系。
         if (parentId != null) {
             InterviewComment parent = commentMapper.selectById(parentId);
             if (parent == null || !experience.getId().equals(parent.getExperienceId())
@@ -147,6 +152,7 @@ public class CommentServiceImpl implements CommentService {
         }
 
         // 创建评论
+        // 3. 只保存直接父节点与被回复者，任意层回复无需复制整条祖先链。
         InterviewComment comment = new InterviewComment();
         comment.setExperienceId(experience.getId());
         comment.setParentId(parentId);
