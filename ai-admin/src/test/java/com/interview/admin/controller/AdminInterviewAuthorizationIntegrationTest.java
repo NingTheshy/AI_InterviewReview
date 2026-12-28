@@ -8,6 +8,7 @@ import com.interview.auth.mapper.UserMapper;
 import com.interview.auth.service.RbacService;
 import com.interview.common.constant.PermissionCodes;
 import com.interview.common.constant.UserStatus;
+import com.interview.common.exception.GlobalExceptionHandler;
 import com.interview.common.utils.JwtUtil;
 import com.interview.common.utils.RedisUtil;
 import io.jsonwebtoken.Claims;
@@ -31,7 +32,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** 验证管理员面试读取与处理权限分别生效。 */
 @WebMvcTest(controllers = AdminInterviewController.class)
 @ImportAutoConfiguration(exclude = UserDetailsServiceAutoConfiguration.class)
-@ContextConfiguration(classes = {AdminInterviewController.class, SecurityConfig.class, JwtAuthenticationFilter.class})
+@ContextConfiguration(classes = {AdminInterviewController.class, SecurityConfig.class,
+        JwtAuthenticationFilter.class, GlobalExceptionHandler.class})
 class AdminInterviewAuthorizationIntegrationTest {
     @Autowired private MockMvc mockMvc;
     @MockitoBean private AdminService adminService;

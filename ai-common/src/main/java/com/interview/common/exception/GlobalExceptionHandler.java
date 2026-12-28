@@ -5,6 +5,7 @@ import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.validation.BindException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -93,6 +94,15 @@ public class GlobalExceptionHandler {
         String message = e.getReason() == null ? "请求无法处理" : e.getReason();
         return ResponseEntity.status(e.getStatusCode()).headers(e.getHeaders())
                 .body(Result.error(status, message));
+    }
+
+    /** 将方法级权限拒绝统一返回 403，避免被通用异常处理误判为系统故障。 */
+    @ExceptionHandler(AccessDeniedException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public Result<Void> handleAccessDeniedException(AccessDeniedException e) {
+        // 覆盖 @PreAuthorize 抛出的 AuthorizationDeniedException；响应只提供统一的权限提示。
+        log.warn("访问被拒绝: {}", e.getMessage());
+        return Result.error(403, "无权限访问");
     }
 
     /** 最后一层异常屏障：记录完整堆栈，但不向客户端泄漏内部实现细节。 */

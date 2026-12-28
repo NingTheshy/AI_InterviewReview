@@ -8,6 +8,7 @@ import com.interview.auth.mapper.UserMapper;
 import com.interview.auth.service.RbacService;
 import com.interview.common.constant.PermissionCodes;
 import com.interview.common.constant.UserStatus;
+import com.interview.common.exception.GlobalExceptionHandler;
 import com.interview.common.result.PageResult;
 import com.interview.common.utils.JwtUtil;
 import com.interview.common.utils.RedisUtil;
@@ -31,18 +32,21 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** 使用真实安全过滤链验证管理员接口只接受具体权限码。 */
+/** 使用真实安全过滤链和全局异常处理器验证管理员接口的权限与 HTTP 状态。 */
 @WebMvcTest(controllers = AdminUserController.class)
 @ImportAutoConfiguration(exclude = UserDetailsServiceAutoConfiguration.class)
 @ContextConfiguration(classes = {
         AdminUserController.class,
         SecurityConfig.class,
-        JwtAuthenticationFilter.class
+        JwtAuthenticationFilter.class,
+        GlobalExceptionHandler.class
 })
 class AdminAuthorizationIntegrationTest {
 
@@ -81,6 +85,48 @@ class AdminAuthorizationIntegrationTest {
         mockMvc.perform(get("/admin/users"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value(401));
+        verifyNoInteractions(adminService);
+    }
+
+    @Test
+    @DisplayName("普通用户访问用户管理读写接口返回 403，且不进入业务服务")
+    void ordinaryUserCannotAccessUserManagement() throws Exception {
+        when(rbacService.getPermissionCodes(USER_ID)).thenReturn(Set.of(PermissionCodes.INTERVIEW_MANAGE));
+
+        mockMvc.perform(authorizedGet())
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403))
+                .andExpect(jsonPath("$.message").value("无权限访问"));
+        mockMvc.perform(get("/admin/users/2").header("Authorization", "Bearer " + TOKEN))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+        mockMvc.perform(put("/admin/users/2/status").header("Authorization", "Bearer " + TOKEN)
+                        .contentType("application/json").content("{\"status\":0}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+        mockMvc.perform(put("/admin/users/2/role").header("Authorization", "Bearer " + TOKEN)
+                        .contentType("application/json").content("{\"roles\":[\"admin\"]}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
+        verifyNoInteractions(adminService);
+    }
+
+    @Test
+    @DisplayName("用户查看权限不能用于修改状态或分配角色")
+    void userReadAuthorityDoesNotAllowUserManagementWrites() throws Exception {
+        when(rbacService.getPermissionCodes(USER_ID)).thenReturn(Set.of(PermissionCodes.USER_READ));
+
+        mockMvc.perform(put("/admin/users/2/status").header("Authorization", "Bearer " + TOKEN)
+                        .contentType("application/json").content("{\"status\":0}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+        mockMvc.perform(put("/admin/users/2/role").header("Authorization", "Bearer " + TOKEN)
+                        .contentType("application/json").content("{\"roles\":[\"admin\"]}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+
+        verifyNoInteractions(adminService);
     }
 
     @Test
@@ -113,6 +159,19 @@ class AdminAuthorizationIntegrationTest {
                 .andExpect(jsonPath("$.code").value(200));
 
         verify(adminService).listUsers(anyInt(), anyInt(), any(), any());
+    }
+
+    @Test
+    @DisplayName("真正的业务服务异常仍返回 500，且不暴露内部错误")
+    void unexpectedServiceFailureStillReturns500() throws Exception {
+        when(rbacService.getPermissionCodes(USER_ID)).thenReturn(Set.of(PermissionCodes.USER_READ));
+        when(adminService.listUsers(anyInt(), anyInt(), any(), any()))
+                .thenThrow(new IllegalStateException("internal database failure"));
+
+        mockMvc.perform(authorizedGet())
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value(500))
+                .andExpect(jsonPath("$.message").value("服务器内部错误"));
     }
 
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder authorizedGet() {
