@@ -36,7 +36,13 @@ public class AuthController {
     @Operation(summary = "用户注册")
     @PostMapping("/register")
     public Result<Void> register(@Valid @RequestBody RegisterRequest request) {
-        authService.register(request);
+        try {
+            authService.register(request);
+        } catch (org.springframework.transaction.TransactionException e) {
+            // 提交/回滚发生在事务代理外层；保持注册故障的统一语义，不把数据库细节暴露给用户。
+            var error = com.interview.common.constant.ErrorCode.REGISTRATION_UNAVAILABLE;
+            throw new com.interview.common.exception.BusinessException(error.getCode(), error.getMessage());
+        }
         return Result.success();
     }
 

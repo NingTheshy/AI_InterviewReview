@@ -38,6 +38,10 @@ public enum ErrorCode {
     VERIFY_CODE_ERROR(1006, "验证码错误或已过期"),
     VERIFY_CODE_FREQUENT(1007, "验证码发送过于频繁，请稍后再试"),
     EMAIL_FORMAT_ERROR(1008, "邮箱格式不正确"),
+    MAIL_SEND_FAILED(1009, "验证码邮件发送失败，请在冷却结束后重试；此前有效的验证码仍可使用"),
+    MAIL_SEND_UNCONFIRMED(1010, "验证码发送结果未确认，请在冷却结束后重新获取；若收到邮件，请以页面成功提示为准"),
+    VERIFY_CODE_EXHAUSTED(1011, "验证码输错次数已达上限，请重新获取"),
+    REGISTRATION_UNAVAILABLE(1012, "系统繁忙，请稍后重新获取验证码"),
 
     // 面试模块 2xxx
     AUDIO_FORMAT_NOT_SUPPORTED(2001, "音频文件格式不支持"),

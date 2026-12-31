@@ -94,6 +94,47 @@ java -jar ai-web/target/ai-web-1.0.0-SNAPSHOT.jar
 
 默认服务地址为 `http://localhost:8080`。开发环境接口文档为 `http://localhost:8080/swagger-ui.html`（Knife4j：`/doc.html`）；生产环境不会公开放行文档入口。上传文件默认保存在 `./uploads`，部署时应持久化该目录。
 
+## 注册邮箱验证码
+
+默认 `dev` 在终端输出验证码，`test` 使用不发信的测试发送器。生产必须显式启用 `prod`，只使用 SMTP；缺少配置时拒绝启动，即使同时启用 dev/test 也不回退。生产不输出验证码，不自动重发邮件。
+
+QQ 邮箱需开启 SMTP 并获取授权码，在本地 `.env` 或部署密钥中填写：
+
+```dotenv
+MAIL_HOST=smtp.qq.com
+MAIL_PORT=465
+MAIL_USERNAME=你的完整QQ邮箱
+MAIL_PASSWORD=QQ邮箱的SMTP授权码
+MAIL_FROM=与MAIL_USERNAME相同的邮箱
+MAIL_FROM_NAME=AI面试复盘系统
+MAIL_SSL=true
+MAIL_STARTTLS=false
+```
+
+授权码不提交 Git。TLS 保留证书和主机名校验，连接/读/写超时默认各 5 秒，可通过 `.env.example` 中 `MAIL_*_TIMEOUT_MS` 调整。生产启动：
+
+```powershell
+java -jar ai-web/target/ai-web-1.0.0-SNAPSHOT.jar --spring.profiles.active=prod
+```
+
+支持各服务商合法收件邮箱，邮箱去首尾空白并转小写。验证码为 6 位数字，第五次输错立即失效。发送成功并确认激活才替换旧码；发送失败保留旧码原有效期和错误次数。超时或激活结果不明确时提示手动重新获取，收到邮件不代表该码已生效。
+
+| 环境变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `REGISTRATION_CODE_TTL_SECONDS` | 300 | 有效期秒数 |
+| `REGISTRATION_CODE_COOLDOWN_SECONDS` | 60 | 同邮箱冷却秒数，发送失败同样冷却 |
+| `REGISTRATION_CODE_MAX_ERRORS` | 5 | 输错上限 |
+| `REGISTRATION_EMAIL_DAILY_LIMIT` | 10 | 每邮箱每日发送尝试数 |
+| `REGISTRATION_IP_HOURLY_LIMIT` | 20 | 每来源 IP 每小时发送尝试数 |
+| `REGISTRATION_GLOBAL_DAILY_LIMIT` | 200 | 全系统每日发送尝试数 |
+| `REGISTRATION_TRUSTED_PROXIES` | 空 | 可信代理 IP/CIDR，逗号分隔；默认忽略 X-Forwarded-For |
+
+限额采用 Asia/Shanghai 自然日/小时，发送失败占用次数，限流拒绝不计数。代理需覆盖或正确追加来源地址，只将实际代理 IP 加入可信列表。Redis Lua 原子处理版本、占用、错误次数、冷却与配额，当前使用单机 Redis，不支持直接改用 Redis Cluster 跨槽执行。
+
+用户名占用可更换用户名后使用原码；注册系统故障需重新获取。账号与默认 USER 角色在同一事务提交，前端再调用现有登录接口；JWT 规则不变。HTTP 429 表示限流，502 表示发送失败，503 表示结果未确认或服务不可用；前端读取 Retry-After 显示等待时间。
+
+测试启动独立 Redis 和本地模拟 SMTP，不外发邮件、不清理应用 Redis。Windows 默认探测 `D:\Redis\redis-server-bin.exe`，其他环境可将 redis-server 放入 PATH，或设置 `REDIS_TEST_EXECUTABLE`。QQ 真实投递需配置授权码后，向你授权的收件邮箱验证收件、垃圾箱及验证码注册。
+
 ## 面试复盘与评分
 
 ```text

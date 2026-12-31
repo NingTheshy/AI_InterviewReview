@@ -133,3 +133,26 @@ logging:
   level:
     com.interview: debug
     root: info
+
+# 注册验证码：开发使用控制台，生产使用 SMTP；规则与状态按统一业务服务处理。
+registration:
+  mail:
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:465}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    from: ${MAIL_FROM:${MAIL_USERNAME:}}
+    from-name: ${MAIL_FROM_NAME:AI 面试复盘系统}
+    ssl: ${MAIL_SSL:true}
+    starttls: ${MAIL_STARTTLS:false}
+    connection-timeout-ms: ${MAIL_CONNECTION_TIMEOUT_MS:5000}
+    read-timeout-ms: ${MAIL_READ_TIMEOUT_MS:5000}
+    write-timeout-ms: ${MAIL_WRITE_TIMEOUT_MS:5000}
+  code:
+    ttl-seconds: ${REGISTRATION_CODE_TTL_SECONDS:300}
+    cooldown-seconds: ${REGISTRATION_CODE_COOLDOWN_SECONDS:60}
+    max-errors: ${REGISTRATION_CODE_MAX_ERRORS:5}
+    email-daily-limit: ${REGISTRATION_EMAIL_DAILY_LIMIT:10}
+    ip-hourly-limit: ${REGISTRATION_IP_HOURLY_LIMIT:20}
+    global-daily-limit: ${REGISTRATION_GLOBAL_DAILY_LIMIT:200}
+    trusted-proxies: ${REGISTRATION_TRUSTED_PROXIES:}

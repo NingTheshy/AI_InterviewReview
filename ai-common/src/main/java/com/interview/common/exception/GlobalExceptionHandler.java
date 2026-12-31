@@ -30,7 +30,11 @@ public class GlobalExceptionHandler {
     public ResponseEntity<Result<Void>> handleBusinessException(BusinessException e) {
         log.warn("业务异常: code={}, message={}", e.getCode(), e.getMessage());
         HttpStatus status = mapCodeToStatus(e.getCode());
-        return ResponseEntity.status(status).body(Result.error(e.getCode(), e.getMessage()));
+        var response = ResponseEntity.status(status);
+        if (e instanceof RetryableBusinessException retryable) {
+            response.header("Retry-After", String.valueOf(retryable.getRetryAfterSeconds()));
+        }
+        return response.body(Result.error(e.getCode(), e.getMessage()));
     }
 
     /** 维护业务错误码与 HTTP 语义的单一映射点，未列出的业务错误默认视为请求错误。 */
@@ -42,6 +46,9 @@ public class GlobalExceptionHandler {
             case 403, 1003, 2004, 5001, 5002, 5006 -> HttpStatus.FORBIDDEN;
             case 404, 2003, 3001, 5003 -> HttpStatus.NOT_FOUND;
             case 500 -> HttpStatus.INTERNAL_SERVER_ERROR;
+            case 1007 -> HttpStatus.TOO_MANY_REQUESTS;
+            case 1009 -> HttpStatus.BAD_GATEWAY;
+            case 1010, 1012 -> HttpStatus.SERVICE_UNAVAILABLE;
             // 业务状态码
             case 2005, 4002 -> HttpStatus.CONFLICT;
             case 3002 -> HttpStatus.BAD_GATEWAY;

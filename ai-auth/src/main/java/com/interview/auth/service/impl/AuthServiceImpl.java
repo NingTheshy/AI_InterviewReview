@@ -7,6 +7,7 @@ import com.interview.auth.mapper.UserMapper;
 import com.interview.auth.service.AuthService;
 import com.interview.auth.service.AvatarStorageService;
 import com.interview.auth.service.RbacService;
+import com.interview.auth.service.RegistrationCodeService;
 import com.interview.common.constant.ErrorCode;
 import com.interview.common.constant.UserStatus;
 import com.interview.common.exception.BusinessException;
@@ -15,7 +16,7 @@ import com.interview.common.utils.RedisUtil;
 import com.interview.common.utils.AvatarPaths;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.BeanUtils;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,8 +25,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
-import java.util.UUID;
-import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -46,20 +46,7 @@ public class AuthServiceImpl implements AuthService {
     private final JwtUtil jwtUtil;
     private final RbacService rbacService;
     private final AvatarStorageService avatarStorageService;
-
-    /**
-     * Redis Key 前缀：邮箱验证码
-     * 格式：auth:verify_code:{email}
-     * 过期时间：5 分钟
-     */
-    private static final String VERIFY_CODE_PREFIX = "auth:verify_code:";
-
-    /**
-     * Redis Key 前缀：验证码发送限流
-     * 格式：auth:verify_code_limit:{email}
-     * 过期时间：60 秒
-     */
-    private static final String VERIFY_CODE_LIMIT_PREFIX = "auth:verify_code_limit:";
+    private final RegistrationCodeService registrationCodeService;
 
     /**
      * Redis Key 前缀：Token 黑名单
@@ -74,16 +61,6 @@ public class AuthServiceImpl implements AuthService {
      * 过期时间：15 分钟
      */
     private static final String LOGIN_FAIL_PREFIX = "auth:login_fail:";
-
-    /**
-     * 验证码有效期（分钟）
-     */
-    private static final long VERIFY_CODE_EXPIRE_MINUTES = 5;
-
-    /**
-     * 验证码发送限流时间（秒）
-     */
-    private static final long VERIFY_CODE_LIMIT_SECONDS = 60;
 
     /**
      * 登录失败次数上限
@@ -106,26 +83,7 @@ public class AuthServiceImpl implements AuthService {
      */
     @Override
     public void sendVerifyCode(String email) {
-        // 检查发送频率限制（60秒内不能重复发送）
-        String limitKey = VERIFY_CODE_LIMIT_PREFIX + email;
-        if (Boolean.TRUE.equals(redisUtil.hasKey(limitKey))) {
-            throw new BusinessException(ErrorCode.VERIFY_CODE_FREQUENT.getCode(),
-                    ErrorCode.VERIFY_CODE_FREQUENT.getMessage());
-        }
-
-        // 生成 6 位随机验证码
-        String code = String.format("%06d", ThreadLocalRandom.current().nextInt(1000000));
-
-        // 缓存验证码到 Redis（5分钟有效期）
-        String codeKey = VERIFY_CODE_PREFIX + email;
-        redisUtil.set(codeKey, code, VERIFY_CODE_EXPIRE_MINUTES, TimeUnit.MINUTES);
-
-        // 设置发送限流（60秒）
-        redisUtil.set(limitKey, "1", VERIFY_CODE_LIMIT_SECONDS, TimeUnit.SECONDS);
-
-        // TODO: 实际项目中应调用邮件服务发送验证码
-        // 这里仅打印日志，开发环境可从控制台获取验证码
-        log.info("验证码已生成，邮箱: {}, 验证码: {} (开发环境日志)", email, code);
+        registrationCodeService.send(email);
     }
 
     /**
@@ -138,54 +96,73 @@ public class AuthServiceImpl implements AuthService {
      * @param request 注册请求（邮箱、用户名、密码、验证码）
      */
     @Override
-    @Transactional
+    @Transactional(timeout = 15)
     public void register(RegisterRequest request) {
-        String email = request.getEmail();
-        String username = request.getUsername();
-        String password = request.getPassword();
-        String code = request.getCode();
-
-        // 1. 验证邮箱验证码
-        String codeKey = VERIFY_CODE_PREFIX + email;
-        String cachedCode = redisUtil.get(codeKey);
-        if (cachedCode == null || !cachedCode.equals(code)) {
-            throw new BusinessException(ErrorCode.VERIFY_CODE_ERROR.getCode(),
-                    ErrorCode.VERIFY_CODE_ERROR.getMessage());
+        // 1. 原子校验并占用验证码，未证明邮箱控制权前不暴露用户表中的查重结果。
+        RegistrationCodeService.Ticket ticket = registrationCodeService.begin(request.getEmail(), request.getCode());
+        AtomicBoolean preserve = new AtomicBoolean(false);
+        boolean synchronizedTransaction = TransactionSynchronizationManager.isSynchronizationActive();
+        if (synchronizedTransaction) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    // 数据库事务完成后才释放或消费；用户名冲突不延长验证码期限。
+                    registrationCodeService.finish(ticket, status != STATUS_COMMITTED && preserve.get());
+                }
+            });
         }
-
-        // 验证通过后删除验证码
-        redisUtil.delete(codeKey);
-
-        // 2. 检查邮箱是否已被注册
-        LambdaQueryWrapper<User> emailWrapper = new LambdaQueryWrapper<>();
-        emailWrapper.eq(User::getEmail, email);
-        if (userMapper.selectCount(emailWrapper) > 0) {
-            throw new BusinessException(ErrorCode.EMAIL_EXISTS.getCode(),
-                    ErrorCode.EMAIL_EXISTS.getMessage());
+        try {
+            // 2. 使用规范化邮箱查重，用户名冲突允许修改用户名后使用原码再次提交。
+            if (userMapper.selectCount(new LambdaQueryWrapper<User>().eq(User::getEmail, ticket.email())) > 0) {
+                throw new BusinessException(ErrorCode.EMAIL_EXISTS.getCode(), ErrorCode.EMAIL_EXISTS.getMessage());
+            }
+            if (userMapper.selectCount(new LambdaQueryWrapper<User>().eq(User::getUsername, request.getUsername())) > 0) {
+                preserve.set(true);
+                throw new BusinessException(ErrorCode.USERNAME_EXISTS.getCode(), ErrorCode.USERNAME_EXISTS.getMessage());
+            }
+            // 3. 账号与默认角色仍在同一事务中创建，失败不会留下无角色账号。
+            User user = new User();
+            user.setEmail(ticket.email());
+            user.setUsername(request.getUsername());
+            user.setPassword(passwordEncoder.encode(request.getPassword()));
+            user.setNickname(request.getUsername());
+            user.setStatus(UserStatus.ACTIVE.getCode());
+            user.setLoginCount(0);
+            user.setLastLoginAt(LocalDateTime.now());
+            userMapper.insert(user);
+            rbacService.assignDefaultRole(user.getId());
+            log.info("用户注册成功: userId={}", user.getId());
+        } catch (DuplicateKeyException e) {
+            // 4. 并发唯一键冲突按具体约束分类，不能把任意数据库错误当作用户名重复。
+            ErrorCode conflict = duplicateConstraint(e);
+            if (conflict != null) {
+                preserve.set(conflict == ErrorCode.USERNAME_EXISTS);
+                throw new BusinessException(conflict.getCode(), conflict.getMessage());
+            }
+            throw registrationFailure();
+        } catch (BusinessException e) {
+            if (e.getCode() == ErrorCode.EMAIL_EXISTS.getCode() || e.getCode() == ErrorCode.USERNAME_EXISTS.getCode()) throw e;
+            throw registrationFailure();
+        } catch (RuntimeException e) {
+            throw registrationFailure();
+        } finally {
+            if (!synchronizedTransaction) registrationCodeService.finish(ticket, preserve.get());
         }
+    }
 
-        // 3. 检查用户名是否已被使用
-        LambdaQueryWrapper<User> usernameWrapper = new LambdaQueryWrapper<>();
-        usernameWrapper.eq(User::getUsername, username);
-        if (userMapper.selectCount(usernameWrapper) > 0) {
-            throw new BusinessException(ErrorCode.USERNAME_EXISTS.getCode(),
-                    ErrorCode.USERNAME_EXISTS.getMessage());
+    private ErrorCode duplicateConstraint(DuplicateKeyException exception) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.sql.SQLException sql && sql.getErrorCode() == 1062) {
+                String message = sql.getMessage() == null ? "" : sql.getMessage();
+                if (message.matches("(?is).*for key ['`\"](?:[^'`\"]*\\.)?uk_username['`\"].*")) return ErrorCode.USERNAME_EXISTS;
+                if (message.matches("(?is).*for key ['`\"](?:[^'`\"]*\\.)?uk_email['`\"].*")) return ErrorCode.EMAIL_EXISTS;
+            }
         }
+        return null;
+    }
 
-        // 4. 创建新用户
-        User user = new User();
-        user.setEmail(email);
-        user.setUsername(username);
-        user.setPassword(passwordEncoder.encode(password));
-        user.setNickname(username);
-        user.setStatus(UserStatus.ACTIVE.getCode());
-        user.setLoginCount(0);
-        user.setLastLoginAt(LocalDateTime.now());
-        userMapper.insert(user);
-        // 5. 在注册事务内关联普通用户角色，角色初始化失败时一并回滚账号创建。
-        rbacService.assignDefaultRole(user.getId());
-
-        log.info("用户注册成功: {}", username);
+    private BusinessException registrationFailure() {
+        return new BusinessException(ErrorCode.REGISTRATION_UNAVAILABLE.getCode(), ErrorCode.REGISTRATION_UNAVAILABLE.getMessage());
     }
 
     /**

@@ -73,6 +73,17 @@ class AuthControllerTest {
     @DisplayName("POST /auth/send-code 测试")
     class SendCodeTest {
 
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.CsvSource({"1009, 502", "1010, 503"})
+        void mailFailuresPreserveBusinessCodeAndRetryHeader(int code, int httpStatus) throws Exception {
+            doThrow(new com.interview.common.exception.RetryableBusinessException(code, "Mail request unsuccessful", 60))
+                    .when(authService).sendVerifyCode(anyString());
+            mockMvc.perform(post(BASE_URL + "/send-code").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"email\":\"person@example.com\"}"))
+                    .andExpect(status().is(httpStatus)).andExpect(jsonPath("$.code").value(code))
+                    .andExpect(header().string("Retry-After", "60"));
+        }
+
         @Test
         @DisplayName("发送验证码成功")
         void sendCode_Success() throws Exception {
@@ -125,14 +136,15 @@ class AuthControllerTest {
             // Arrange
             SendCodeRequest request = new SendCodeRequest();
             request.setEmail("test@example.com");
-            doThrow(new BusinessException(1007, "验证码发送过于频繁，请稍后再试"))
+            doThrow(new com.interview.common.exception.RetryableBusinessException(1007, "验证码发送过于频繁，请稍后再试", 60))
                     .when(authService).sendVerifyCode(anyString());
 
             // Act & Assert
             mockMvc.perform(post(BASE_URL + "/send-code")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(request)))
-                    .andExpect(status().isBadRequest())
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(header().string("Retry-After", "60"))
                     .andExpect(jsonPath("$.code").value(1007));
         }
     }
@@ -142,6 +154,16 @@ class AuthControllerTest {
     @Nested
     @DisplayName("POST /auth/register 测试")
     class RegisterTest {
+
+        @Test
+        void transactionCommitFailureReturnsUnavailableAndRequestsNewCode() throws Exception {
+            doThrow(new org.springframework.transaction.TransactionSystemException("private database detail"))
+                    .when(authService).register(any());
+            mockMvc.perform(post(BASE_URL + "/register").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"email\":\"person@example.com\",\"username\":\"person\",\"password\":\"password123\",\"code\":\"123456\"}"))
+                    .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value(1012))
+                    .andExpect(jsonPath("$.message").value("系统繁忙，请稍后重新获取验证码"));
+        }
 
         @Test
         @DisplayName("注册成功")

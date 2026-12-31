@@ -57,6 +57,7 @@ public class SecurityConfig {
                 .toList());
         config.addAllowedHeader("*");
         config.addAllowedMethod("*");
+        config.addExposedHeader("Retry-After");
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);
         return source;

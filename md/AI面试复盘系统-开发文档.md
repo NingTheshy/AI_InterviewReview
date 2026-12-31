@@ -854,12 +854,21 @@ LLM 只保留 DeepSeek，不开放其他文本 provider。ASR provider 固定为
 **注册流程：**
 ```
 1. 用户发送邮箱 → POST /auth/send-code
-2. 系统生成 6 位验证码，存入 Redis（有效期 5 分钟）
-3. 用户填写邮箱+验证码+用户名+密码 → POST /auth/register
-4. 系统校验验证码、用户名唯一性
-5. 密码 BCrypt 加密后存入数据库
-6. 注册成功，自动返回 JWT Token
+2. Redis Lua 原子检查同邮箱冷却及邮箱/IP/全局配额，预占发送次数
+3. 生成 6 位验证码；dev 输出终端，prod 加密 SMTP，test 不外发邮件
+4. 发送成功后原子激活新版本，Redis 保存摘要（默认 5 分钟）；失败不替换旧码
+5. 用户填写邮箱+验证码+用户名+密码 → POST /auth/register
+6. 原子校验并占用验证码；第五次输错失效，正确码只允许一个请求占用
+7. 查重后 BCrypt 加密密码，账号和默认 USER 角色在同一事务创建
+8. 事务完成后消费验证码；用户名冲突保留原码原期限，系统故障要求重新获取
+9. 注册接口返回成功，前端调用现有登录接口获取 JWT；注册接口不返回 Token
 ```
+
+发送通道由 `RegistrationCodeSender` 接口隔离，规则由 `RegistrationCodeService` 编排，`RegistrationCodeStore` 调用 `redis/registration-code.lua` 原子变更状态。所有者与版本校验防止过期请求消费新码；激活响应丢失时按发送标识读回，无法确认则返回 1010，不盲目恢复或重发。
+
+默认邮箱每日 10 次、IP 每小时 20 次、全局每日 200 次，按 Asia/Shanghai 自然周期计数，失败仍占次数。默认使用直连 IP，仅可信代理允许解析 X-Forwarded-For；具体环境变量见 README 和 `.env.example`。
+
+prod 使用 QQ SMTP 授权码、465 隐式 TLS、主机名校验和默认 5 秒连接/读/写超时，缺少 MAIL_HOST/USERNAME/PASSWORD/FROM 时启动失败。1007→HTTP 429，1009→502，1010/1012→503，Retry-After 暴露给前端。测试使用隔离 Redis 与本地模拟 SMTP，不使用真实账号外发邮件，无需数据库变更。
 
 **登录流程：**
 ```

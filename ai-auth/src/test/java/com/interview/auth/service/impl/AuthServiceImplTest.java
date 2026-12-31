@@ -5,6 +5,7 @@ import com.interview.auth.dto.*;
 import com.interview.auth.entity.User;
 import com.interview.auth.mapper.UserMapper;
 import com.interview.auth.service.RbacService;
+import com.interview.auth.service.RegistrationCodeService;
 import com.interview.auth.service.AvatarStorageService;
 import com.interview.common.constant.ErrorCode;
 import com.interview.common.constant.UserStatus;
@@ -56,6 +57,9 @@ class AuthServiceImplTest {
     @Mock
     private AvatarStorageService avatarStorageService;
 
+    @Mock
+    private RegistrationCodeService registrationCodeService;
+
     @InjectMocks
     private AuthServiceImpl authService;
 
@@ -84,31 +88,17 @@ class AuthServiceImplTest {
     @Nested
     @DisplayName("sendVerifyCode 方法测试")
     class SendVerifyCodeTest {
-
         @Test
-        @DisplayName("发送验证码成功")
-        void sendVerifyCode_Success() {
-            // Arrange
-            when(redisUtil.hasKey(anyString())).thenReturn(false);
-
-            // Act
+        void sendUsesEnvironmentSenderThroughCodeService() {
             authService.sendVerifyCode(TEST_EMAIL);
-
-            // Assert
-            verify(redisUtil, times(2)).set(anyString(), anyString(), anyLong(), any());
+            verify(registrationCodeService).send(TEST_EMAIL);
+            verifyNoInteractions(redisUtil);
         }
 
         @Test
-        @DisplayName("发送验证码 - 60秒内重复发送")
-        void sendVerifyCode_RateLimit() {
-            // Arrange
-            when(redisUtil.hasKey(anyString())).thenReturn(true);
-
-            // Act & Assert
-            BusinessException exception = assertThrows(BusinessException.class,
-                    () -> authService.sendVerifyCode(TEST_EMAIL));
-
-            assertEquals(ErrorCode.VERIFY_CODE_FREQUENT.getCode(), exception.getCode());
+        void sendPreservesRateLimitError() {
+            doThrow(new BusinessException(1007, "发送受限")).when(registrationCodeService).send(TEST_EMAIL);
+            assertEquals(1007, assertThrows(BusinessException.class, () -> authService.sendVerifyCode(TEST_EMAIL)).getCode());
         }
     }
 
@@ -117,6 +107,13 @@ class AuthServiceImplTest {
     @Nested
     @DisplayName("register 方法测试")
     class RegisterTest {
+        private final RegistrationCodeService.Ticket ticket = new RegistrationCodeService.Ticket(TEST_EMAIL, "version", "owner");
+
+        @BeforeEach
+        void codeReady() {
+            lenient().when(registrationCodeService.begin(anyString(), anyString())).thenReturn(ticket);
+        }
+
 
         @Test
         @DisplayName("注册成功")
@@ -128,7 +125,6 @@ class AuthServiceImplTest {
             request.setPassword(TEST_PASSWORD);
             request.setCode(TEST_CODE);
 
-            when(redisUtil.get(anyString())).thenReturn(TEST_CODE);
             when(userMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(0L);
             when(passwordEncoder.encode(anyString())).thenReturn("encoded_password");
             when(userMapper.insert(any(User.class))).thenAnswer(invocation -> {
@@ -143,6 +139,7 @@ class AuthServiceImplTest {
             // Assert
             verify(userMapper).insert(any(User.class));
             verify(rbacService).assignDefaultRole(anyLong());
+            verify(registrationCodeService).finish(ticket, false);
         }
 
         @Test
@@ -153,9 +150,9 @@ class AuthServiceImplTest {
             request.setEmail(TEST_EMAIL);
             request.setUsername(TEST_USERNAME);
             request.setPassword(TEST_PASSWORD);
-            request.setCode("wrong_code");
+            request.setCode("000000");
+            when(registrationCodeService.begin(anyString(), anyString())).thenThrow(new BusinessException(1006, "验证码错误或已过期"));
 
-            when(redisUtil.get(anyString())).thenReturn(TEST_CODE);
 
             // Act & Assert
             BusinessException exception = assertThrows(BusinessException.class,
@@ -174,7 +171,7 @@ class AuthServiceImplTest {
             request.setPassword(TEST_PASSWORD);
             request.setCode(TEST_CODE);
 
-            when(redisUtil.get(anyString())).thenReturn(null);
+            when(registrationCodeService.begin(anyString(), anyString())).thenThrow(new BusinessException(1006, "验证码错误或已过期"));
 
             // Act & Assert
             BusinessException exception = assertThrows(BusinessException.class,
@@ -193,7 +190,6 @@ class AuthServiceImplTest {
             request.setPassword(TEST_PASSWORD);
             request.setCode(TEST_CODE);
 
-            when(redisUtil.get(anyString())).thenReturn(TEST_CODE);
             when(userMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(1L);
 
             // Act & Assert
@@ -213,7 +209,6 @@ class AuthServiceImplTest {
             request.setPassword(TEST_PASSWORD);
             request.setCode(TEST_CODE);
 
-            when(redisUtil.get(anyString())).thenReturn(TEST_CODE);
             when(userMapper.selectCount(any(LambdaQueryWrapper.class)))
                     .thenReturn(0L)  // 邮箱检查
                     .thenReturn(1L); // 用户名检查
@@ -223,6 +218,55 @@ class AuthServiceImplTest {
                     () -> authService.register(request));
 
             assertEquals(ErrorCode.USERNAME_EXISTS.getCode(), exception.getCode());
+            verify(registrationCodeService).finish(ticket, true);
+        }
+
+        private RegisterRequest request() {
+            RegisterRequest request = new RegisterRequest();
+            request.setEmail(TEST_EMAIL); request.setUsername(TEST_USERNAME);
+            request.setPassword(TEST_PASSWORD); request.setCode(TEST_CODE);
+            return request;
+        }
+
+        @Test
+        void databaseFailureConsumesCodeAndReportsRetry() {
+            when(userMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(0L);
+            when(passwordEncoder.encode(anyString())).thenReturn("encoded");
+            when(userMapper.insert(any(User.class))).thenThrow(new IllegalStateException("db failure"));
+            assertEquals(1012, assertThrows(BusinessException.class, () -> authService.register(request())).getCode());
+            verify(registrationCodeService).finish(ticket, false);
+            verifyNoInteractions(rbacService);
+        }
+
+        @Test
+        void racingUsernameConstraintPreservesCodeOnlyAfterRollback() {
+            when(userMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(0L);
+            when(passwordEncoder.encode(anyString())).thenReturn("encoded");
+            var sql = new java.sql.SQLIntegrityConstraintViolationException("Duplicate for key 'user.uk_username'", "23000", 1062);
+            when(userMapper.insert(any(User.class))).thenThrow(new org.springframework.dao.DuplicateKeyException("duplicate", sql));
+            org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+            try {
+                assertEquals(1001, assertThrows(BusinessException.class, () -> authService.register(request())).getCode());
+                verify(registrationCodeService, never()).finish(any(), anyBoolean());
+                org.springframework.transaction.support.TransactionSynchronizationUtils.triggerAfterCompletion(
+                        org.springframework.transaction.support.TransactionSynchronization.STATUS_ROLLED_BACK);
+                verify(registrationCodeService).finish(ticket, true);
+            } finally { org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization(); }
+        }
+
+        @Test
+        void successfulTransactionDoesNotReleaseCodeUntilCommit() {
+            when(userMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(0L);
+            when(passwordEncoder.encode(anyString())).thenReturn("encoded");
+            when(userMapper.insert(any(User.class))).thenAnswer(call -> { ((User)call.getArgument(0)).setId(1L); return 1; });
+            org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+            try {
+                authService.register(request());
+                verify(registrationCodeService, never()).finish(any(), anyBoolean());
+                org.springframework.transaction.support.TransactionSynchronizationUtils.triggerAfterCompletion(
+                        org.springframework.transaction.support.TransactionSynchronization.STATUS_COMMITTED);
+                verify(registrationCodeService).finish(ticket, false);
+            } finally { org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization(); }
         }
     }
 
