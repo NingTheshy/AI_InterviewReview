@@ -38,6 +38,34 @@ AI 面试复盘系统面向面试后的记录、分析与交流。用户上传�
 14. **AI 配置**：管理模型端点、加密 API Key、连接测试和默认配置；数据库未填写密钥时回退读取对应环境配置。
 15. **管理中心**：提供用户、原始面试、面经和评论管理，支持面经下架与重新上架、系统统计和操作审计。
 
+## 演示图
+
+截图由本项目当前前端页面生成，账号、面试、统计和模型状态均使用虚构演示数据。点击图片可查看原图。
+
+### 用户端
+
+| 账号登录 | 我的面试 |
+| :---: | :---: |
+| [![账号登录](md/images/demo/user-login.png)](md/images/demo/user-login.png) | [![我的面试](md/images/demo/user-interviews.png)](md/images/demo/user-interviews.png) |
+| 上传面试与简历库 | 复盘报告与五维评分 |
+| [![上传面试与简历库](md/images/demo/user-upload.png)](md/images/demo/user-upload.png) | [![复盘报告与五维评分](md/images/demo/user-report-overview.png)](md/images/demo/user-report-overview.png) |
+| 逐题评分与回答证据 | 角色化转写与复盘笔记 |
+| [![逐题评分与回答证据](md/images/demo/user-question-review.png)](md/images/demo/user-question-review.png) | [![角色化转写与复盘笔记](md/images/demo/user-transcript.png)](md/images/demo/user-transcript.png) |
+| 经验广场 | 面经详情与参考答案 |
+| [![经验广场](md/images/demo/user-experiences.png)](md/images/demo/user-experiences.png) | [![面经详情与参考答案](md/images/demo/user-experience-detail.png)](md/images/demo/user-experience-detail.png) |
+
+### 管理员端
+
+| 系统统计 | 用户管理 |
+| :---: | :---: |
+| [![系统统计](md/images/demo/admin-dashboard.png)](md/images/demo/admin-dashboard.png) | [![用户管理](md/images/demo/admin-users.png)](md/images/demo/admin-users.png) |
+| 用户角色分配 | 面试管理 |
+| [![用户角色分配](md/images/demo/admin-role-assignment.png)](md/images/demo/admin-role-assignment.png) | [![面试管理](md/images/demo/admin-interviews.png)](md/images/demo/admin-interviews.png) |
+| 经验管理 | 评论管理 |
+| [![经验管理](md/images/demo/admin-experiences.png)](md/images/demo/admin-experiences.png) | [![评论管理](md/images/demo/admin-comments.png)](md/images/demo/admin-comments.png) |
+| AI 模型配置 | 操作审计日志 |
+| [![AI 模型配置](md/images/demo/admin-ai-config.png)](md/images/demo/admin-ai-config.png) | [![操作审计日志](md/images/demo/admin-audit-logs.png)](md/images/demo/admin-audit-logs.png) |
+
 ## 技术选型
 
 | 技术 | 版本或用途 |
